@@ -30,6 +30,7 @@ The report is in out/test/download-<time>; the install is deleted after a run th
 """
 import os
 import random
+import re
 import shutil
 import socket
 import subprocess
@@ -46,8 +47,43 @@ import launcher_test  # noqa: E402
 
 LINUX = cvtest.LINUX
 EXE = cvtest.EXE
-LANGS = ("en", "pt-BR", "es", "it", "ru", "fr", "de")
-KINDS = ("connect", "status", "cut", "disk-full", "folder", "digest", "no-tar", "unpack", "copy")
+LANGS = ("en", "pt-BR", "es", "it", "ru", "fr", "de")  # words.h's order
+# each failure's English sentence, as launcher.cpp's Say gives it (status: a passing status says "try again later")
+ENGLISH = {
+    "connect": "The download could not connect (error {}): check the connection.",
+    "status": "The download failed: the server answered {}.",
+    "status-passing": "The download failed: the server answered {}. Try again later.",
+    "cut": "The download was cut off (error {}): check the connection and try again.",
+    "disk-full": "The download failed: the disk is full.",
+    "folder": "The download could not be saved in the game's folder (error {}).",
+    "digest": "The download is not the expected file: it was not used.",
+    "no-tar": ("The system's tar, which unpacks the download, is missing." if LINUX
+               else "Windows' tar.exe, which unpacks the download, is missing."),
+    "unpack": "The download could not be unpacked (error {}).",
+    "copy": "The files could not be copied into the game's folder (error {}).",
+    "no-tool": "Neither curl nor wget, which download it, is installed.",
+    "package": "The update's package is incomplete: nothing was changed.",
+    "place": "The update could not place its files (error {}): nothing changed.",
+    "restart": "Updated, but the new launcher did not start (error {}): open it again.",
+}
+# the sidebar's note: every failure (status twice: a 503 says "try again later", a 404 does not)
+NOTE_KINDS = (("connect", 12345), ("status", 503), ("status", 404), ("cut", 12345), ("disk-full", 112),
+              ("folder", 12345), ("digest", 12345), ("no-tar", 2), ("unpack", 12345), ("copy", 12345),
+              ("no-tool", 127), ("package", 12345), ("place", 12345), ("restart", 12345))
+# the update row: the update's own steps' failures (the download's, the unpacking's, the package's, putting it in place)
+CARD_KINDS = tuple((k, n) for k, n in NOTE_KINDS if k not in ("copy", "restart") and (LINUX or k != "no-tool"))
+
+
+def sentence(kind, number, lang):
+    """a failure's sentence in a language, as src/common/words.h has it, with its number"""
+    english = ENGLISH["status-passing" if kind == "status" and (number >= 500 or number in (408, 429)) else kind]
+    text = (cvtest.REPO / "src" / "common" / "words.h").read_text(encoding="utf-8")
+    at = text.find('{{"' + english.replace('"', '\\"') + '"')
+    if at < 0:
+        return f"<{english} not in words.h>"
+    block = text[at:text.find("}}", at)]
+    words = [re.sub(r"\\(.)", r"\1", w) for w in re.findall(r'"((?:[^"\\]|\\.)*)"', block)]
+    return words[LANGS.index(lang)].replace("{}", str(number))
 SIZE = 8 << 20
 # the vendor file the window's download asks for first (Windows: Streamline's zip; Linux: the DLSS SDK's licence)
 VENDOR = "LICENSE.txt" if LINUX else "streamline-sdk-v2.14.1.zip"
@@ -95,23 +131,30 @@ def said(r):
     return f"exit {r['code']}, {r['kind'] or 'no report'} {r['number']}, \"{r['sentence']}\", {r.get('seconds', '?')} s"
 
 
-def fetch_case(run, name, options, want, *, more_env=None, prefix=(), tool="", folder=None, checks=None):
+def fetch_case(run, name, options, want, *, more_env=None, prefix=(), tool="", folder=None, checks=None, url=None,
+               data=None, timeout=240):
     """one download of the made-up file by the launcher, options as download_server takes them; want: the failure's
-    name, "none" when it should go through"""
+    name, "none" when it should go through (then the file must be data: the made-up file unless given)"""
     label = f"{name}{' (' + tool + ')' if tool else ''}"
     folder = folder or run.work / label.replace(" ", "-").replace("(", "").replace(")", "")
     folder.mkdir(parents=True, exist_ok=True)
     to = folder / "made-up.bin"
     to.unlink(missing_ok=True)
     run.server.clear()
-    r = run.fetch(run.server.url(options, "made-up.bin"), to, more_env=more_env, prefix=prefix)
+    r = run.fetch(url or run.server.url(options, "made-up.bin"), to, more_env=more_env, prefix=prefix, timeout=timeout)
     errors = []
     if r["kind"] != want:
         errors.append(f"{want} wanted: {said(r)}")
     part = Path(str(to) + ".part")
+    wants = data if isinstance(data, tuple) else (run.data if data is None else data,)
+    want_data = wants[0]
     if want == "none":
-        if not to.exists() or to.read_bytes() != run.data:
-            errors.append(f"the file is not whole ({to.stat().st_size if to.exists() else 'none'} of {SIZE} bytes)")
+        if not to.exists() or to.read_bytes() not in wants:
+            got = to.read_bytes() if to.exists() else b""
+            spliced = len(got) > 1000 and got[:1000] == run.data[:1000] and got != want_data and want_data != run.data
+            how = ", spliced: the first file's start, another's rest" if spliced else ""
+            errors.append(f"the file is not the whole of what the server sent last ({len(got) if to.exists() else 'none'}"
+                          f" of {len(want_data)} bytes{how})")
         if r["code"] != 0:
             errors.append(f"exit code {r['code']}")
     else:
@@ -123,7 +166,9 @@ def fetch_case(run, name, options, want, *, more_env=None, prefix=(), tool="", f
     warnings = []
     if checks:
         checks(r, reqs, errors, warnings)
-    seen = "; ".join(f"{q['range'] or 'whole'}->{q['status']} {q['sent']}{' cut' if q['cut'] else ''}" for q in reqs)
+    seen = "; ".join(f"{'other host ' if q['port'] == run.server.other_port else ''}{q['range'] or 'whole'}"
+                     f"{' If-Range' if q['ifrange'] else ''}->{q['status']} {q['sent']}{' cut' if q['cut'] else ''}"
+                     for q in reqs)
     detail = f"{said(r)}; server: {seen}"
     print(f"  {'ok  ' if not errors else 'FAIL'} {label}: {detail}", flush=True)
     return result(f"{label}: {want}" + (f" ({options})" if options != "-" else ""), errors,
@@ -215,11 +260,58 @@ def download_cases(run, only):
         results.append(fetch_case(run, "no-range", "norange,cutonce80", "none", checks=restarted))
     if want("redirect"):
         results.append(fetch_case(run, "redirect", "redirect", "none"))
+    def range_reached(other_host):
+        """the continue reached the host that sends the file with its Range, and was answered 206 (a Range lost on
+        the redirect would start the file over each time: the player's cut at 80% then never ends)"""
+        def check(r, reqs, errors, warnings):
+            cut = SIZE * 80 // 100
+            sent = [q for q in reqs if q["status"] in (200, 206) and (q["port"] == run.server.other_port) == other_host]
+            if not any(q["status"] == 206 and q["range"] and 0 < int(q["range"][6:-1]) <= cut for q in sent):
+                errors.append("the continue after the redirect" + (" to another host" if other_host else "") +
+                              f" did not ask its host for the rest with Range and get 206 ({[(q['host'], q['range'], q['status']) for q in reqs]})")
+        return check
+
     if want("redirect-cut"):
-        def through(r, reqs, errors, warnings):
-            if not any(q["range"] for q in reqs):
-                warnings.append("the retry after the redirect asked for the whole file again (no Range)")
-        results.append(fetch_case(run, "redirect-cut", "redirect,cutonce80", "none", checks=through))
+        results.append(fetch_case(run, "redirect-cut", "redirect,cutonce80", "none", checks=range_reached(False)))
+    if want("redirect-host-cut"):
+        # GitHub's release files: github.com sends on to another host (its asset host); here localhost on another port
+        results.append(fetch_case(run, "redirect-host-cut", "redirecthost,cutonce80", "none",
+                                  checks=range_reached(True)))
+    # the same file continued, or started over: never two files spliced (S2)
+    changed = run.server.version("made-up.bin", True)
+    if want("changed"):
+        # the file replaced by another of the same size between the cut and the continue: If-Range brings it whole
+        def restarted_whole(r, reqs, errors, warnings):
+            if not any(q["ifrange"] for q in reqs[1:]):
+                errors.append("the continue did not send If-Range")
+        results.append(fetch_case(run, "changed", "cutonce80,change", "none", data=changed, checks=restarted_whole))
+    if want("changed-size"):
+        # another size, and a server that does not take If-Range: the 206's whole size is not the first answer's
+        results.append(fetch_case(run, "changed-size", "cutonce80,changesize,noifrange", "none",
+                                  data=changed + b"\x00" * 4096))
+    if want("wrong-range"):
+        # a 206 from another byte than asked: from the start
+        results.append(fetch_case(run, "wrong-range", "cutonce80,wrongrange", "none"))
+    if want("html-continue"):
+        # a 200 page on the continue (a captive portal's): the part dropped, the page taken whole (the pin or GitHub's
+        # SHA-256 then turns it away) or (curl, wget: they will not take a 200 for a continue) the file asked again
+        # whole, never the page put after the part
+        results.append(fetch_case(run, "html-continue", "cutonce80,htmlcontinue", "none",
+                                  data=(download_server.HTML, run.data)))
+    if want("trickle-once"):
+        # 4 bytes every half second after 80%: no receive timeout ends it; the launcher's own minute does
+        def in_time(r, reqs, errors, warnings):
+            if r["seconds"] > 150:
+                errors.append(f"it took {r['seconds']} s")
+        results.append(fetch_case(run, "trickle-once", "trickleonce", "none", checks=both(continued(81), in_time)))
+    if want("connect-silent"):
+        # an address whose packets go nowhere (TEST-NET-1, RFC 5737), as a firewall that drops them in silence: the
+        # sentence within a minute, not after five tries of 30 s
+        def soon(r, reqs, errors, warnings):
+            if r["seconds"] > 60:
+                errors.append(f"it took {r['seconds']} s before it said so")
+        results.append(fetch_case(run, "connect-silent", "-", "connect", url="http://192.0.2.1:9/-/made-up.bin",
+                                  checks=soon))
     if want("connect"):
         folder = run.work / "connect"
         folder.mkdir(exist_ok=True)
@@ -328,14 +420,15 @@ def close(la, errors):
 
 
 def note_cases(run):
-    """each failure's sentence in each language, held in the sidebar's note (CV_NOTE_SHOW): under the language box,
-    not over it, and inside the sidebar (the sentences are short: the sidebar is narrow)"""
+    """each failure's sentence in each language in the sidebar's note (CV_NOTE_SHOW, lasting as a failure's is): under
+    the language box, not over it, inside the sidebar (the sentences are short: the sidebar is narrow), and the words
+    the launcher's words.h gives that language"""
     errors, worst = [], {}
     for code in LANGS:
         launcher_test.set_settings(run.pkg, launcher_language=code)
-        for kind in KINDS:
+        for kind, number in NOTE_KINDS:
             la = launcher_test.Launcher(run.pkg, run.env, run.out, args=("--page", "graphics"),
-                                        more_env={"CV_NOTE_SHOW": f"{kind},12345"})
+                                        more_env={"CV_NOTE_SHOW": f"{kind},{number}"})
             try:
                 got = launcher_test.wait(lambda: (lambda c: c.get("note") and c.get("language") and c)(
                     la.read().get("controls", {})), 8)
@@ -345,13 +438,14 @@ def note_cases(run):
                     continue
                 note, box = got["note"], got["language"]
                 side = max([v[2] for k, v in got.items() if k.startswith("page.")] + [box[2]])
-                worst[code] = max(worst.get(code, (0, "")), (note[3] - note[1], kind))
+                worst[code] = max(worst.get(code, (0, "")), (note[3] - note[1], f"{kind} {number}"))
                 if note[1] < box[3] - 1:
                     errors.append(f"{code} {kind}: the note {note} runs over the language box {box}")
                 if note[2] > side + 2:
                     errors.append(f"{code} {kind}: the note {note} runs past the sidebar's edge {side}")
-                if kind not in ("disk-full", "digest", "no-tar") and not any("12345" in t for t in texts):
-                    errors.append(f"{code} {kind}: its number not in its words ({texts[:3]})")
+                want = sentence(kind, number, code)
+                if want not in texts:
+                    errors.append(f"{code} {kind} {number}: not its words \"{want}\" ({texts[:3]})")
                 if code == "de" and kind == "copy":
                     la.shot(f"note-{code}-{kind}")
             finally:
@@ -361,6 +455,107 @@ def note_cases(run):
     print(f"  {'ok  ' if not errors else 'FAIL'} the note in seven languages: tallest {tall}", flush=True)
     return result("the sidebar's note: each failure's sentence in each language, under the language box", errors,
                   [f"tallest note per language: {tall}"])
+
+
+def card_cases(run):
+    """the Home page's update row after an update that failed at each step (CV_UPDATE_SHOW=<release>,failed:<failure>),
+    in each language: its words that language's sentence, before the Release notes and Update buttons (or on a row of
+    their own above them), at most two lines, the note under them not over the row"""
+    errors, worst = [], {}
+
+    def cross(a, b):
+        return min(a[2], b[2]) > max(a[0], b[0]) and min(a[3], b[3]) > max(a[1], b[1])
+
+    for code in LANGS:
+        launcher_test.set_settings(run.pkg, launcher_language=code)
+        for kind, number in CARD_KINDS:
+            want = sentence(kind, number, code)
+            la = launcher_test.Launcher(run.pkg, run.env, run.out,
+                                        more_env={"CV_UPDATE_SHOW": f"9.99.0,failed:{kind},{number}"})
+            try:
+                def row():
+                    c = la.read().get("controls", {})
+                    parts = [c.get("status:" + want), c.get("update.notes"), c.get("update.apply"), c.get("update.note")]
+                    return parts if all(parts) else None
+
+                got = launcher_test.wait(row, 8)
+                if not got:
+                    errors.append(f"{code} {kind} {number}: the row does not say \"{want}\" ({la.statuses()[:4]})")
+                    continue
+                words, notes, apply, note = got
+                worst[code] = max(worst.get(code, (0, "")), (words[3] - words[1], f"{kind} {number}"))
+                if cross(words, notes) or cross(words, apply):
+                    errors.append(f"{code} {kind}: the words {words} run into the buttons {notes} {apply}")
+                if words[3] - words[1] > 44:
+                    errors.append(f"{code} {kind}: the words {words} are broken into more than two lines")
+                if cross(note, words) or cross(note, notes) or cross(note, apply):
+                    errors.append(f"{code} {kind}: the note {note} is over the row ({words}, {notes}, {apply})")
+                if code == "fr" and kind == "place":
+                    la.shot(f"card-{code}-{kind}")
+            finally:
+                close(la, errors)
+    launcher_test.set_settings(run.pkg, launcher_language="en")
+    tall = ", ".join(f"{c} {h}px ({k})" for c, (h, k) in worst.items())
+    print(f"  {'ok  ' if not errors else 'FAIL'} the update row in seven languages: tallest {tall}", flush=True)
+    return result("the update row: each step's failure in each language, before its buttons, two lines at most",
+                  errors, [f"tallest words per language: {tall}"])
+
+
+def framegen_cases(run, only):
+    """the vendors' files put in place only once checked (S3), by --download-framegen against the test's server
+    (CV_DOWNLOAD_FROM): a file already there (standing for a good one) is left as it is when the new download is not
+    the pinned file, and when the launcher is killed during the download; no .part or unchecked file under the name
+    the game loads (Windows: AMD's loader DLL; Linux: the DLSS SDK's licence, the first of its files)"""
+    results = []
+    if only and "pin-keeps" not in only:
+        return results
+    kind = 2 if LINUX else 1
+    name = "LICENSE.txt" if LINUX else "amd_fidelityfx_loader_dx12.dll"
+    target = run.pkg / ("licences/NVIDIA-DLSS-SDK-licence.txt" if LINUX else name)
+    good = b"the file that was here, checked before: kept\n" * 100
+    env = dict(run.env, CV_DOWNLOAD_FROM=run.server.base)
+
+    def files_near():
+        return sorted(p.name for p in target.parent.iterdir() if p.name.startswith(target.name))
+
+    for label, options in (("pin-keeps", "-"), ("pin-keeps-killed", "stall")):
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_bytes(good)
+        run.server.clear()
+        run.server.options_for[name] = options
+        errors = []
+        args = [str(run.launcher), "--download-framegen", str(kind)]
+        if options == "-":
+            r = subprocess.run(args, cwd=run.pkg, env=env, timeout=240, stdout=subprocess.DEVNULL,
+                               stderr=subprocess.DEVNULL)
+            report = run.pkg / "update" / "fetch.txt"
+            rep = report.read_text(encoding="utf-8", errors="replace").split() if report.exists() else []
+            if r.returncode == 0 or not rep or rep[0] != "digest":
+                errors.append(f"digest wanted: exit {r.returncode}, {' '.join(rep[:2]) or 'no report'}")
+        else:
+            proc = subprocess.Popen(args, cwd=run.pkg, env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            if not launcher_test.wait(lambda: any(q["sent"] >= 65536 for q in run.server.requests(name)), 60):
+                errors.append("the download never reached the server")
+            time.sleep(1)
+            proc.kill()  # a crash, a power cut: no close
+            proc.wait(timeout=10)
+            if LINUX:  # the tool it ran, left behind by the kill
+                subprocess.run(["pkill", "-f", "--", run.server.base], capture_output=True)
+        if not target.exists() or target.read_bytes() != good:
+            errors.append(f"the file that was there is gone or changed ({target.stat().st_size if target.exists() else 'gone'})")
+        unchecked = [n for n in files_near() if n not in (target.name, target.name + ".part", target.name + ".headers",
+                                                              target.name + ".trace")]
+        if unchecked or (options == "-" and target.name + ".part" in files_near()):
+            errors.append(f"left beside it: {files_near()}")
+        if not run.server.requests(name):
+            errors.append("the server was not asked for the file")
+        print(f"  {'ok  ' if not errors else 'FAIL'} {label}: {files_near()}", flush=True)
+        results.append(result(f"{label}: a file already there kept when the download is not the pinned one"
+                              + (" (the launcher killed during it)" if options != "-" else ""), errors, [str(files_near())]))
+        (target.parent / (target.name + ".part")).unlink(missing_ok=True)
+    run.server.options_for.clear()
+    target.unlink(missing_ok=True)
+    return results
 
 
 def window_cases(run, only):
@@ -382,31 +577,48 @@ def window_cases(run, only):
     def note_says(la, words, timeout):
         return launcher_test.wait(lambda: any(words in t for t in la.read().get("texts", [])), timeout)
 
-    for label, options, words in (("window-cut", "cutonce80", "The download is not the expected file"),
-                                  ("window-404", "status404", "the server answered 404")):
+    # window-bypass (S4): CV_DOWNLOAD_FROM in a form that reads as 127.0.0.1 but names another host (127.0.0.1:1 as
+    # user and password, the host after the @): refused, nothing asked of anyone
+    bypass = f"http://127.0.0.1:1@localhost:{run.server.other_port}"
+    for label, options, words, more in (
+            ("window-cut", "cutonce80", "The download is not the expected file", {}),
+            ("window-404", "status404", "the server answered 404.", {}),
+            ("window-bypass", "-", "The download could not connect", {"CV_DOWNLOAD_FROM": bypass})):
         if only and label not in only:
             continue
         run.server.clear()
         run.server.options_for[VENDOR] = options
-        la = launcher_test.Launcher(run.pkg, run.env, run.out, args=("--page", "graphics"), more_env=env)
-        errors = []
+        la = launcher_test.Launcher(run.pkg, run.env, run.out, args=("--page", "graphics"), more_env=dict(env, **more))
+        errors, warnings = [], []
         try:
             if not la.click(button):
                 errors.append(f"no {button} button ({sorted(la.read().get('controls', {}))[:12]})")
             elif not note_says(la, words, 90):
                 errors.append(f"the note never said \"{words}\" ({la.read().get('texts', [])})")
+            elif label == "window-404":
+                # a failure's note stays until the player's next action (it faded after 4 s through 1.15.1's first
+                # build): there 6 s on, gone once another page is opened
+                time.sleep(6)
+                if not note_says(la, words, 1):
+                    errors.append("the failure's note was gone 6 s later, with nothing done")
+                elif not la.click("page.1") or launcher_test.wait(lambda: not note_says(la, words, 0.1), 4) is None:
+                    errors.append("the failure's note still there after another page was opened")
             reqs = run.server.requests(VENDOR)
             if options.startswith("cut") and not any(q["range"] for q in reqs[1:]):
                 errors.append(f"not continued after the cut ({[(q['range'], q['status']) for q in reqs]})")
+            if label == "window-bypass" and run.server.requests():
+                errors.append(f"CV_DOWNLOAD_FROM={bypass} was taken: the server was asked "
+                              f"{[(q['host'], q['path']) for q in run.server.requests()]}")
             if (run.pkg / "streamline").is_dir() and any((run.pkg / "streamline").iterdir()):
                 errors.append("files put in streamline from a download that is not NVIDIA's")
         finally:
             close(la, errors)
         if leftovers():
             errors.append(f"left behind: {leftovers()}")
-        detail = "; ".join(f"{q['range'] or 'whole'}->{q['status']} {q['sent']}" for q in run.server.requests(VENDOR))
-        print(f"  {'ok  ' if not errors else 'FAIL'} {label}: {detail}", flush=True)
-        results.append(result(f"{label}: Download from NVIDIA, {options}: \"{words}\"", errors, [detail]))
+        detail = "; ".join(f"{q['host']} {q['range'] or 'whole'}->{q['status']} {q['sent']}" for q in run.server.requests())
+        print(f"  {'ok  ' if not errors else 'FAIL'} {label}: {detail or 'nothing asked'}", flush=True)
+        results.append(result(f"{label}: Download from NVIDIA, {options}{' ' + str(more) if more else ''}: \"{words}\"",
+                              errors, warnings + [detail]))
 
     if not only or "window-close" in only:
         run.server.clear()
@@ -470,7 +682,8 @@ def main():
     root, pkg, env, _ = installed
     launcher_test.set_settings(pkg, launcher_language="en", update_check=False)
     data = random.Random(38).randbytes(SIZE)
-    server = download_server.Server({"made-up.bin": data, VENDOR: data})
+    server = download_server.Server({"made-up.bin": data, VENDOR: data, "license.md": data,
+                                     "amd_fidelityfx_loader_dx12.dll": data})
     run = Run(pkg, env, out, server, data)
     results = []
     try:
@@ -479,9 +692,14 @@ def main():
         if not LINUX:
             print("unpacking (--unpack):", flush=True)
             results += unpack_cases(run, only)
+        print("the vendors' files, put in place once checked (--download-framegen):", flush=True)
+        results += framegen_cases(run, only)
         if not only or "note" in only:
             print("the sidebar's note:", flush=True)
             results.append(note_cases(run))
+        if not only or "card" in only:
+            print("the update row:", flush=True)
+            results.append(card_cases(run))
         print("the window:", flush=True)
         results += window_cases(run, only)
     finally:

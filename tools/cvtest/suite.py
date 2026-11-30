@@ -343,6 +343,7 @@ AREAS_BY_ROW = {
     "install-ptbr": ("install-update", "translation"), "launcher-ptbr": ("launcher", "translation"), "launcher-keep": ("launcher", "settings-file"),
     "install-dlss": ("install-update", "render-aa-upscale"), "update": ("install-update", "launcher"),
     "download": ("launcher", "install-update"), "download-core": ("launcher", "install-update"),
+    "update-fail": ("install-update", "launcher"),
     "launcher": ("launcher", "install-update", "settings-file"), "discs": ("discs",), "gpu": ("adapters",),
 }
 # what the files of the repository are about: a changed file's areas (--changed), by its path's longest prefix in
@@ -389,6 +390,7 @@ PATH_AREAS = {
     "tools/cvtest/update_test.py": ("install-update",), "tools/cvtest/discs.py": ("discs",),
     "tools/cvtest/download_test.py": ("launcher", "install-update"),
     "tools/cvtest/download_server.py": ("launcher", "install-update"),
+    "tools/cvtest/update_fail_test.py": ("install-update", "launcher"),
     "tools/cvtest/probe": ("texpack",), "tools/cvtest/bakeoff.py": (),
     # a scenario or a route: the rows that play it (scenario_rows), not an area
     "tools/cvtest/scenarios/": "scenario", "tools/cvtest/routes/": "route",
@@ -1249,13 +1251,19 @@ def tests():
         # the launcher's own update: the newest release on GitHub downloaded and put in place over an install marked
         # older, the player's files left alone
         {"name": "update", "cmd": [str(HERE / "update_test.py"), pkgs], "needs": ["package"]},
+        # 1.15.1 (issue 38's review): the update where it fails, against a GitHub of the test's own on 127.0.0.1
+        # (CV_UPDATE_FROM): its download cut once and every time, a package not as listed, one that does not unpack,
+        # one without the game, its files not put in place, the game running, the window closed during the download
+        # and during the unpack: each step's own sentence, the install untouched and able to update after
+        {"name": "update-fail", "cmd": [str(HERE / "update_fail_test.py"), pkgs], "needs": ["package"]},
         # 1.15.1 (issue 38): the launcher's own downloads against the test's server on 127.0.0.1 (cut, reset, statuses,
-        # a redirect, no Range, no connection, a read-only folder, a full disk; Windows' tar; the note in each
-        # language; the window closed mid-download), the package's launcher, else the build's; download-core its
-        # few core cases, in the release tier
+        # a redirect, to another host too, no Range, a file changed between two requests, a trickle, no connection, a
+        # read-only folder, a full disk; Windows' tar; the vendors' files placed only once checked; the note and the
+        # update row in each language; the window closed mid-download), the package's launcher, else the build's;
+        # download-core its few core cases, in the release tier
         {"name": "download", "cmd": [str(HERE / "download_test.py"), str(pkg or dev_build())], "needs": []},
         {"name": "download-core", "cmd": [str(HERE / "download_test.py"), str(pkg or dev_build()), "--only",
-                                          "cut-once,reset-once,404,window-close"], "needs": []},
+                                          "cut-once,reset-once,404,redirect-host-cut,window-close"], "needs": []},
         {"name": "launcher", "cmd": [str(HERE / "launcher_test.py"), pkgs, str(d.get("usa", "")), str(d.get("eu", ""))]
          + (["--other", str(d["other"])] if "other" in d else []),
          "quick": True, "needs": ["package", "usa", "eu"]},
