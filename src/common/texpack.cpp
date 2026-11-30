@@ -208,7 +208,7 @@ constexpr uint64_t kOwnButtons = 1ull << 61;  // OwnButtons' replacement id (a p
                                               // a movie frame's has bit 62, movies.cpp)
 
 // The Xbox drew buttons of its own in other sheets than the button sheet too, where the PS2 has its own: L and R
-// beside the pause pages' arrows (the status sheet, issue 36), where the PS2 has L1 and R1.
+// beside the pause pages' arrows (the status sheet, issue 36) and on the shop's lists, where the PS2 has L1 and R1.
 // The PS2 layout draws each with the PS2's cells (ps2_cells.h) over it in the sheet's own colours (OwnCells), the
 // European languages' sheets too; with a pack, its picture of the sheet made for that layout (kPs2Variant) or the PS2
 // game's (where the two sheets differ in those cells alone), else its picture of the Xbox sheet with the PS2's cells
