@@ -254,6 +254,7 @@ AREAS_BY_SCENARIO = {
     "pause-bars": ("widescreen", "hud"), "devil-name": ("devils", "hud", "text-pc"),
     "sky-lid": ("camera", "view", "widescreen"), "qol": ("settings-menu", "input-pad", "widescreen"),
     "lockon": ("lockon", "hud", "camera"), "chain-punch": ("devils", "hud", "combat"),
+    "big-bang": ("devils", "combat", "widescreen"),
     "invincible-vase": ("devils", "combat"), "steal-words": ("devils", "hud", "text-pc"),
     "hud-panel": ("hud", "devils"), "evo-crystals": ("devils",), "evo-crystals-usa": ("devils",),
     "hud-levelup": ("hud", "combat"), "levelup-text": ("hud", "text-pc", "widescreen"),
@@ -782,6 +783,10 @@ def tests():
         # 1.12.0: a steal's words in the middle beside the Innocent Devil's panel, not at the left with it (issue 19:
         # with DJBLOPA's save, which stays out of the repository)
         scenario("chain-punch", needs=["save:user19eu", "vendor"], env=folder_env("vendor", "CV_VENDOR_DIR")),
+        scenario("big-bang", needs=["save:user19eu"]),
+        scenario("big-bang", "--set", "width=640", "--set", "height=480", "--set", "widescreen=false",
+                 test="big-bang-43", needs=["save:user19eu"]),
+        scenario("big-bang", *eu, test="big-bang-eu", needs=["eu", "save:user19eu"]),
         scenario("invincible-vase", needs=["save:user19eu", "vendor"], env=folder_env("vendor", "CV_VENDOR_DIR")),
         # and on the European release: the devil's record found by its ID there (telemetry evo.devils, live devil=)
         *(scenario(name, *eu, test=name + "-eu", needs=["eu", "save:user19eu", "vendor"],

@@ -803,6 +803,18 @@ public:
 
     void Constants(float (*vsc)[4], float* ext, const gpu::Target* rt, uint32_t src_blend) override {
         bool squeeze = d_.squeeze && back_buffer_ && app::Widescreen();
+        // Big Bang shrinks the back buffer into a half-size target, then draws a batch of
+        // refractive quads from it back onto the source. Match that round trip by both surfaces.
+        const auto* source = d_.stages[0].target;
+        bool refraction = back_buffer_ && source && source->data == shrink_target_ && rt->data == shrink_source_;
+        shrink_target_ = shrink_source_ = 0;
+        if (!back_buffer_ && rt && source && !d_.blend && d_.count == 4 && d_.whole &&
+            rt->gw * 2 == guest_w_ && rt->gh * 2 == guest_h_ && source->gw == guest_w_ && source->gh == guest_h_ &&
+            d_.y.lo == 0 && d_.y.hi == rt->gh && d_.u.lo == 0 && d_.u.hi == guest_w_ &&
+            d_.v.lo == 0 && d_.v.hi == guest_h_) {
+            shrink_target_ = rt->data;
+            shrink_source_ = source->data;
+        }
         // whole width: an untextured fade or tint, a panel whose texture does not change across it (a few texels
         // stretched over the frame: a message's dimmed panel), or the frame drawn back over itself
         float texels = (d_.u.hi - d_.u.lo) * (d_.tex.linear ? 1.0f : float(d_.tex.width));
@@ -836,7 +848,7 @@ public:
             laid_whole_[d_.src_data] = frame_;
             (wide_picture ? apart_wide_ : apart_squeezed_)++;
         }
-        if (d_.whole && (flat || (d_.target && !afterimage))) squeeze = false;
+        if (!refraction && d_.whole && (flat || (d_.target && !afterimage))) squeeze = false;
         if (wide_picture && back_buffer_) squeeze = false;
         static int afterimages_said = 0;
         if (afterimage && d_.whole && afterimages_said < 4 && ++afterimages_said)
@@ -888,7 +900,7 @@ public:
                                uint64_t(int64_t(std::lround(d_.y.lo / 8)) & 0xFFFF) << 32 ^ (d_.count == 4 ? 1 : 2);
                 shift = HudShift({d_.x.lo, d_.x.hi, d_.y.lo, d_.y.hi, named, 0}, d_.count == 4, key);
             }
-        } else if (squeeze && card_free_ && !d_.world && !d_.whole && (d_.card || card_fx)) {
+        } else if (squeeze && card_free_ && !refraction && !d_.world && !d_.whole && (d_.card || card_fx)) {
             // an area's name card, drawn from the picture the game composed of it, and its effects (kCardFx), to its
             // side's screen edge as the HUD goes; it comes up as an area's opening scene ends, so a story scene does
             // not hold it. As it burns away the game draws the picture as a wavering mesh that reaches a few pixels
@@ -1017,7 +1029,7 @@ public:
             !(std::getenv("CV_WIDE_FEEDBACK") && std::atoi(std::getenv("CV_WIDE_FEEDBACK")) == 0);
         if (feedback && rt && ext[2] == 0 && (std::fabs(ext[0] - 1) > 1e-4f || ext[3] != 0))
             for (int i = 0; i < 4; i++)
-                if (d_.stages[i].target == rt) {
+                if (d_.stages[i].target == rt || (i == 0 && refraction)) {
                     ext[6] = float(i + 1);
                     ext[7] = d_.stages[i].linear ? d_.stages[i].width * 0.5f : 0.5f;
                     break;
@@ -1973,6 +1985,7 @@ private:
     Draw d_;
     int stage_ = -1;  // the stage Sample named, until its Sampled
     bool back_buffer_ = false;
+    uint32_t shrink_source_ = 0, shrink_target_ = 0;
     // the frame so far: vertices of textured 3D drawn (the world's thousands; the map screen's rooms are flat colour),
     // a 4:3 picture over the whole frame
     static constexpr uint32_t kWorld = 1000;

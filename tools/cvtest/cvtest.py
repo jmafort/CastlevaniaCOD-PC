@@ -801,6 +801,63 @@ def bars(pictures, spec):
             "contrast": round(median(good), 3) if good else None, "low": min(good) if good else None}
 
 
+def haze_pixels(path):
+    """Read an SDK render-target capture at guest pixel centres, in luma."""
+    data = path.read_bytes()
+    offset = struct.unpack_from("<I", data, 10)[0]
+    w, h, planes, bits, compression = struct.unpack_from("<iiHHI", data, 18)
+    if w <= 0 or h >= 0 or (planes, bits, compression) != (1, 32, 0):
+        raise ValueError(f"unexpected target capture format in {path}")
+    xs = [4 * ((2 * x + 1) * w // 1280) for x in range(640)]
+    rows = []
+    for y in range(480):
+        start = offset + ((2 * y + 1) * -h // 960) * w * 4
+        row = data[start:start + 4 * w]
+        rows.append(bytes((row[x] + 6 * row[x + 1] + 3 * row[x + 2]) // 10 for x in xs))
+    return rows
+
+
+def haze_edges(folder):
+    """Across a single batch of Big Bang quads, measure straight runs of foreign colour.
+    The native refraction samples within eight guest pixels including the blur's taps."""
+    peak = batches = changed = 0
+    for trace in folder.glob("*/frame.txt"):
+        draws = {int(line[:4]): line for line in trace.read_text().splitlines() if re.match(r"^\d{4} draw ", line)}
+        pics = sorted(trace.parent.glob("[0-9]*.bmp"))
+        for before, scene, after in zip(pics, pics[1:], pics[2:]):
+            # Compare successive half-size copies. The full-size target captured before the
+            # first copy can still hold the unresolved scene at the upscaler's input size.
+            n = int(before.name[:4])
+            if (before.name[5:] != after.name[5:] or int(scene.name[:4]) != n + 1 or int(after.name[:4]) != n + 3 or
+                    not re.search(r"blend 1 302 303 .*t0 \w+ fmt 12 320x240 target", draws.get(n, "")) or
+                    "640x480 target" not in draws.get(n + 2, "")):
+                continue
+            src, dst = haze_pixels(before), haze_pixels(after)
+            batches += 1
+            # Sample every fourth guest pixel. Six adjoining samples measure a 24-pixel
+            # segment in either direction. Ignore ordinary detail already in the source.
+            errors = []
+            for y in range(8, 472, 4):
+                row = []
+                for x in range(8, 632, 4):
+                    value = dst[y][x]
+                    delta = abs(value - src[y][x])
+                    excess = 0
+                    if delta > 2:
+                        changed += 1
+                        neighborhood = [s[x-8:x+9] for s in src[y-8:y+9]]
+                        excess = max(0, value - max(map(max, neighborhood)), min(map(min, neighborhood)) - value)
+                    row.append(excess)
+                errors.append(row)
+            for line in itertools.chain(errors, zip(*errors)):
+                rolling = sum(line[:6])
+                peak = max(peak, rolling)
+                for i in range(6, len(line)):
+                    rolling += line[i] - line[i-6]
+                    peak = max(peak, rolling)
+    return {"batches": batches, "changed": changed, "edge": round(peak / 6, 2)}
+
+
 def column(w, h, bgra, spec):
     """a step's "column": the screen's last physical column (x = w - 1, the capture's own width: nothing trimmed) against
     a column inside it, over the rows spec["band"] (fractions of the height). The inside column is spec["inner"]
@@ -2193,6 +2250,8 @@ def play_steps(game, scenario, settings, shots, run, results):
         if capture and not img and not err:
             r["errors"].append("no screenshot: the game window could not be captured" if game.alive()
                                else "no screenshot: the game is not running")
+        if step.get("haze_edges"):
+            screen["haze"] = haze_edges(game.folder / "haze")
         trace = game.folder / "boom-views.txt"
         if trace.is_file():
             with trace.open() as stream:

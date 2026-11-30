@@ -1,0 +1,101 @@
+{
+  "name": "big-bang",
+  "note": "In cave 5.21 the Phoenix casts Big Bang without a target. Capture the charging haze and isolate single particle batches between two shrinks of the back buffer. Measure 24-pixel horizontal and vertical runs whose luma lies outside the surrounding source pixels.",
+  "save": "user19eu",
+  "needs": [
+    "save:user19eu"
+  ],
+  "settings": {
+    "game_language": 1,
+    "width": 1280,
+    "height": 720,
+    "antialiasing": 0,
+    "widescreen": true,
+    "texture_pack": false,
+    "render_percent": 100
+  },
+  "steps": [
+    {
+      "press": "0:wait:11000"
+    },
+    {
+      "until": "player.active and not cutscene and not loading and not menu",
+      "timeout": 90,
+      "poll": "0:a,90f:wait",
+      "poll_by": [
+        [
+          "cutscene",
+          "0:start,45f:wait"
+        ]
+      ]
+    },
+    {
+      "press": "0f:wait:2f",
+      "note": "the save's fifth devil as saved, before anything is written: its record found by its ID in this release's (telemetry evo.devils), its form 38 with the abilities 18 and 27, 18 selected, 103 of 103 hearts",
+      "expect": [
+        "len([d for d in evo.devils if d.id == 5]) == 1",
+        "[d for d in evo.devils if d.id == 5][0].kind == 38",
+        "[d for d in evo.devils if d.id == 5][0].abilities == [18, 27]",
+        "[d for d in evo.devils if d.id == 5][0].selected == 18",
+        "[d for d in evo.devils if d.id == 5][0].hearts == [d for d in evo.devils if d.id == 5][0].hearts_max == 103"
+      ]
+    },
+    {
+      "press": "0:devil=5/4/41,0:devil=5/A4/0,0:devil=5/18/250,0:devil=5/14/250,0:devil=5/BC/29,0:devil=5/C0/30,0:devil=5/EC/29,2f:wait:3f",
+      "expect": [
+        "[d for d in evo.devils if d.id == 5][0].kind == 41"
+      ]
+    },
+    {
+      "press": "0:warp=5.21,0f:wait:90f"
+    },
+    {
+      "until": "map == 5 and room == 21 and player.active and not cutscene and not modal and not loading",
+      "timeout": 40,
+      "poll_by": [
+        [
+          "modal",
+          "0:a,30f:wait"
+        ]
+      ]
+    },
+    {
+      "press": "0:devil=5/1C/100,0f:wait:30f",
+      "shot": "armed",
+      "expect": [
+        "devil_out.id == 5 and [d for d in evo.devils if d.id == 5][0].hearts == 100"
+      ]
+    },
+    {
+      "press": "0:y,0f:wait:225f",
+      "shot": "charge",
+      "expect": [
+        "48 <= [d for d in evo.devils if d.id == 5][0].hearts <= 52"
+      ]
+    },
+    {
+      "press": "0:capture,0f:wait:44f",
+      "shot": "haze-1"
+    },
+    {
+      "press": "0:capture,0f:wait:44f",
+      "shot": "haze-2"
+    },
+    {
+      "press": "0:capture,0f:wait:44f",
+      "shot": "haze-3"
+    },
+    {
+      "press": "0:capture,0f:wait:44f",
+      "shot": "haze-4",
+      "haze_edges": true,
+      "expect": [
+        "screen.haze.batches >= 1 and screen.haze.changed > 10",
+        "screen.haze.edge <= 6"
+      ]
+    }
+  ],
+  "env": {
+    "XBE_CAPTURE_DIR": "haze"
+  }
+}
