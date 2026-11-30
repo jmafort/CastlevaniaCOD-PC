@@ -12,7 +12,8 @@ none:
   norange       Range ignored: the whole file with a 200
   status<N>     answers N (with a short body) every time; status<N>once on the first request only
   redirect      a 302 to the same path without it (once followed, the file)
-  stall         64 KiB sent, then nothing more until the client goes (a stalled connection)
+  stall         64 KiB sent, then nothing more until the client goes (a stalled connection); stallonce on the first
+                request only, at 80% of the file (the client's timeout, then its retry)
 The vendors' own paths (the launcher's CV_DOWNLOAD_FROM: /<their path>/<name>) take the options set for that name
 (options_for), none by default. Each request is logged (path, Range, what it answered and sent) for the test.
 """
@@ -149,7 +150,7 @@ class Server:
                 h.wfile.write(data[pos:end])
                 entry["sent"] += end - pos
                 pos = end
-                if "stall" in opts and pos - start >= 65536:
+                if ("stall" in opts and pos - start >= 65536) or ("stallonce" in opts and first and pos >= size * 8 // 10):
                     h.wfile.flush()
                     while not self.stop.is_set():
                         if self.stop.wait(0.2):

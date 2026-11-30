@@ -9,6 +9,7 @@ alone, its outcome in update/fetch.txt: the failure's name and number and the pl
   - cut-once: the connection cut at 80% once: it completes, continued from 80% by a Range request (through 1.15.0
     Windows' URLDownloadToFile and Linux's curl gave up)
   - reset-once: the same with the connection reset (an RST) rather than closed
+  - stall-once: the connection stalls at 80% once: the launcher's 30 s timeout, then it continues and completes
   - cut-always: cut at 80% every time: "cut" after its retries, and no file, no .part left
   - 404, 503: their statuses, the 404 asked once, the 503 again; 503-once: asked again, it completes
   - no-range: a server that takes no Range, cut once: it starts over and completes
@@ -197,6 +198,8 @@ def download_cases(run, only):
         results.append(fetch_case(run, "cut-once", "cutonce80", "none", checks=continued(80)))
     if want("reset-once"):
         results.append(fetch_case(run, "reset-once", "resetonce80", "none", checks=continued(80)))
+    if want("stall-once"):
+        results.append(fetch_case(run, "stall-once", "stallonce", "none", checks=continued(81)))  # past 80%: its next 64 KiB
     if want("cut-always"):
         results.append(fetch_case(run, "cut-always", "cut80", "cut", checks=asked_again(3)))
     if want("404"):
