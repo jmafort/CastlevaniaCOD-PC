@@ -345,8 +345,11 @@ def main():
             # put back after
             aside = exe.with_name("Castlevania.real")
             exe.rename(aside)
-            shutil.copy2("/bin/sleep", exe)
-            proc = subprocess.Popen(["sleep", "600"], executable=str(exe))  # coreutils' sleep: by its argv[0]
+            # this Python copied there (coreutils' sleep is a multi-call program that will not run by another name)
+            shutil.copy2(sys.executable, exe)
+            proc = subprocess.Popen([str(exe), "-I", "-S", "-c", "import time; time.sleep(600)"])
+            if not launcher_test.wait(lambda: proc.poll() is None and os.path.realpath(f"/proc/{proc.pid}/exe") == str(exe), 10):
+                errors.append(f"the stand-in did not run as {exe}")
             held = None
         else:
             held, proc = open(exe, "rb"), None  # a running exe is held so: the launcher cannot open it to write

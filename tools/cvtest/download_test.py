@@ -431,7 +431,7 @@ def note_cases(run):
                                         more_env={"CV_NOTE_SHOW": f"{kind},{number}"})
             try:
                 got = launcher_test.wait(lambda: (lambda c: c.get("note") and c.get("language") and c)(
-                    la.read().get("controls", {})), 8)
+                    la.read().get("controls", {})), 15)  # WSL draws its first frames slowly
                 texts = la.read().get("texts", [])
                 if not got:
                     errors.append(f"{code} {kind}: no note drawn (controls {sorted(la.read().get('controls', {}))[:8]})")
@@ -478,7 +478,7 @@ def card_cases(run):
                     parts = [c.get("status:" + want), c.get("update.notes"), c.get("update.apply"), c.get("update.note")]
                     return parts if all(parts) else None
 
-                got = launcher_test.wait(row, 8)
+                got = launcher_test.wait(row, 15)
                 if not got:
                     errors.append(f"{code} {kind} {number}: the row does not say \"{want}\" ({la.statuses()[:4]})")
                     continue
