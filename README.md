@@ -4,6 +4,7 @@
 [![downloads](https://img.shields.io/github/downloads/jmafort/CastlevaniaCOD-PC/total?label=downloads&color=brightgreen)](https://github.com/jmafort/CastlevaniaCOD-PC/releases)
 [![license](https://img.shields.io/github/license/jmafort/CastlevaniaCOD-PC?label=license&color=green)](LICENSE)
 [![Stars](https://img.shields.io/github/stars/jmafort/CastlevaniaCOD-PC?style=social)](https://github.com/jmafort/CastlevaniaCOD-PC/stargazers)
+
 [![Listed on PlayPorted](https://playported.com/badge.svg)](https://playported.com/ports/2064-castlevania-curse-of-darkness/)
 
 ![Castlevania: Curse of Darkness, an unofficial native PC port for Windows and Linux](docs/images/cover.png)
