@@ -319,6 +319,14 @@ def unpack_cases(run, only):
     return results
 
 
+def close(la, errors):
+    """the test's launcher ended; one still there 10 s after it was killed is said, and the test goes on"""
+    try:
+        la.close()
+    except subprocess.TimeoutExpired:
+        errors.append(f"the launcher (pid {la.proc.pid}) was still there 10 s after it was killed")
+
+
 def note_cases(run):
     """each failure's sentence in each language, held in the sidebar's note (CV_NOTE_SHOW): under the language box,
     not over it, and inside the sidebar (the sentences are short: the sidebar is narrow)"""
@@ -347,7 +355,7 @@ def note_cases(run):
                 if code == "de" and kind == "copy":
                     la.shot(f"note-{code}-{kind}")
             finally:
-                la.close()
+                close(la, errors)
     launcher_test.set_settings(run.pkg, launcher_language="en")
     tall = ", ".join(f"{c} {h}px ({k})" for c, (h, k) in worst.items())
     print(f"  {'ok  ' if not errors else 'FAIL'} the note in seven languages: tallest {tall}", flush=True)
@@ -393,7 +401,7 @@ def window_cases(run, only):
             if (run.pkg / "streamline").is_dir() and any((run.pkg / "streamline").iterdir()):
                 errors.append("files put in streamline from a download that is not NVIDIA's")
         finally:
-            la.close()
+            close(la, errors)
         if leftovers():
             errors.append(f"left behind: {leftovers()}")
         detail = "; ".join(f"{q['range'] or 'whole'}->{q['status']} {q['sent']}" for q in run.server.requests(VENDOR))
@@ -432,7 +440,7 @@ def window_cases(run, only):
                     errors.append("still running 20 s after its window was closed (its close waits for the download)")
         finally:
             if la.proc.poll() is None:
-                la.close()
+                close(la, errors)
         time.sleep(0.5)
         if leftovers():
             errors.append(f"left behind: {leftovers()}")
@@ -445,6 +453,9 @@ def window_cases(run, only):
 
 
 def main():
+    for stream in (sys.stdout, sys.stderr):  # the folder named outside the code page, printed into the suite's log
+        if hasattr(stream, "reconfigure"):
+            stream.reconfigure(encoding="utf-8", errors="replace")
     args = [a for i, a in enumerate(sys.argv[1:], 1) if not a.startswith("--") and sys.argv[i - 1] != "--only"]
     if len(args) != 1:
         print(__doc__)
