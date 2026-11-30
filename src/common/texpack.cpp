@@ -71,6 +71,7 @@
 #include "gpu/ext.h"
 #include "gpu/texture.h"
 #include "ps2_buttons.h"
+#include "ps2_cells.h"
 
 bool g_texture_pack = true;         // settings file: texture_pack
 bool g_texture_pack_materials = true;  // texture_pack_materials: a pack's material maps (manifest.json) too
@@ -205,6 +206,20 @@ constexpr Key kXboxButtons = {0xf381b771eed6d1a7ull, 0x485f27ac31c8011full};
 constexpr Key kPs2Buttons = {0x27818fa40a1117afull, 0x66279948575c23d7ull};
 constexpr uint64_t kOwnButtons = 1ull << 61;  // OwnButtons' replacement id (a pack picture's is its index + 1,
                                               // a movie frame's has bit 62, movies.cpp)
+
+// The Xbox drew buttons of its own in other sheets than the button sheet too, where the PS2 has its own: L and R
+// beside the pause pages' arrows (the status sheet, issue 36), where the PS2 has L1 and R1.
+// The PS2 layout draws each with the PS2's cells (ps2_cells.h) over it in the sheet's own colours (OwnCells), the
+// European languages' sheets too; with a pack, its picture of the sheet made for that layout (kPs2Variant) or the PS2
+// game's (where the two sheets differ in those cells alone), else its picture of the Xbox sheet with the PS2's cells
+// drawn in (IndexPictures, DrawCells): the page stays the pack's
+constexpr uint64_t kOwnCells = kOwnButtons + 1;  // OwnCells' replacement ids: this + their index
+bool Own(uint64_t id) { return id >= kOwnButtons && id < kOwnButtons + (1ull << 32); }
+const cv::Ps2Sheet* SheetOf(uint64_t texture) {
+    for (const cv::Ps2Sheet& s : cv::kPs2Sheets)
+        if (s.texture == texture) return &s;
+    return nullptr;
+}
 
 // A picture with an Xbox button drawn in (a tip's Y, the Glide lesson's) may come with its PS2 layout's version (the
 // triangle there), named by the same texture hash and its palette hash with kPs2Variant flipped in: the PS2 layout
@@ -548,6 +563,20 @@ private:
                     LOGW("texpack: %s left out (%s)", Utf8(m).c_str(), e.what());
                 }
             }
+        // a picture of a sheet with the Xbox's L and R (ps2_cells.h) whose pack has none made for the PS2 layout: that
+        // layout's version of it is the same picture with the PS2's cells drawn in (Work), named as a version for the
+        // layout would be (kPs2Variant), so the layout keeps the pack's picture of the sheet
+        for (size_t i = 0, pictures = files_.size(); i < pictures; i++) {
+            const cv::Ps2Sheet* sheet = SheetOf(keys_[i].texture);
+            Key v{keys_[i].texture, keys_[i].palette ^ kPs2Variant};
+            if (!sheet || index_.count(v)) continue;
+            index_.emplace(v, uint32_t(files_.size()));
+            files_.push_back(files_[i]);
+            keys_.push_back(v);
+            material_of_.push_back(material_of_[i]);
+            state_.emplace_back();
+            state_.back().cells = sheet;
+        }
         unsigned n = std::clamp(std::thread::hardware_concurrency() / 2, 2u, 6u);
         for (unsigned i = 0; i < n; i++) std::thread([this] { Work(); }).detach();
         ready_ = true;
@@ -562,6 +591,7 @@ public:
         if (id) matched_.fetch_add(1, std::memory_order_relaxed);
         Census(d, guest, palette, id, tried);
         if (!id && g_button_layout == 1) id = OwnButtons(d, guest, palette);
+        if (!id && g_button_layout == 1) id = OwnCells(d, guest, palette);
         if (Observing()) Uploaded(d, guest, palette, id, tried);
         return id;
     }
@@ -622,7 +652,7 @@ public:
         }
         scope_.draws++;
         scope_.bound_draws += u.bound;
-        bool pack = u.id && u.id != kOwnButtons;
+        bool pack = u.id && !Own(u.id);
         if (u.eligible) {
             scope_.eligible.insert(u.key);
             if (pack) scope_.matched.insert(u.key);
@@ -700,6 +730,51 @@ public:
         return kOwnButtons;
     }
 
+    // the PS2 layout's cells (ps2_cells.h) where the pack has no picture of a sheet for that layout (or is off): the
+    // sheet as the game draws it, in each of its palettes, with the PS2's texels in the cells (the same palette's
+    // colours: the sheets are 4 bit, the cells their indices)
+    uint64_t OwnCells(const gpu::TextureDesc& d, const uint8_t* guest, const uint32_t* palette) {
+        if (!guest || !palette || d.width != 256 || d.height != 256 || d.depth > 1 || d.cube) return 0;
+        std::vector<uint8_t> idx;
+        if (!gpu::PaletteIndices(d, guest, idx) || idx.size() != 256 * 256 ||
+            *std::max_element(idx.begin(), idx.end()) >= 16)
+            return 0;
+        const cv::Ps2Sheet* sheet = SheetOf(TextureHash(idx, 256, 256, true));
+        if (!sheet) return 0;
+        Key key{sheet->texture, PaletteHash(palette, 16)};
+        std::lock_guard lock(m_);
+        if (auto it = own_cells_index_.find(key); it != own_cells_index_.end()) return kOwnCells + it->second;
+        for (const cv::Ps2CellAt& at : sheet->at) {
+            if (!at.cell) continue;
+            for (uint32_t y = 0; y < at.cell->height; y++)
+                for (uint32_t x = 0; x < at.cell->width; x++) {
+                    char h = at.cell->rows[y][x];
+                    idx[size_t(at.y + y) * 256 + at.x + x] = uint8_t(h <= '9' ? h - '0' : h - 'a' + 10);
+                }
+        }
+        std::vector<uint8_t> px(idx.size() * 4);  // B G R A, the Xbox's alpha
+        for (size_t i = 0; i < idx.size(); i++) {
+            uint32_t c = palette[idx[i]];  // A R G B
+            px[i * 4] = uint8_t(c);
+            px[i * 4 + 1] = uint8_t(c >> 8);
+            px[i * 4 + 2] = uint8_t(c >> 16);
+            px[i * 4 + 3] = uint8_t(c >> 24);
+        }
+        auto r = std::make_shared<gpu::Replacement>();
+        r->width = r->height = 256;
+        r->levels.push_back(std::move(px));
+        for (uint32_t lw = 256, lh = 256; lw > 1 || lh > 1;) {
+            r->levels.push_back(Half(r->levels.back(), lw, lh));
+            lw = std::max(lw / 2, 1u);
+            lh = std::max(lh / 2, 1u);
+        }
+        if (own_cells_sheets_.insert(sheet->texture).second)
+            LOGR("texpack: the PS2 button cells drawn by the port on %016llx", (unsigned long long)sheet->texture);
+        own_cells_index_.emplace(key, own_cells_.size());
+        own_cells_.push_back(std::move(r));
+        return kOwnCells + (own_cells_.size() - 1);
+    }
+
     uint64_t Match(const gpu::TextureDesc& d, const uint8_t* guest, const uint32_t* palette, Key& tried) {
         if (files_.empty() || !palette) return 0;
         std::vector<uint8_t> idx;
@@ -709,7 +784,27 @@ public:
         bool four = *std::max_element(idx.begin(), idx.end()) < 16;
         if (it == index_.end() && four) {
             key = Key{TextureHash(idx, d.width, d.height, true), PaletteHash(palette, 16)};
-            it = Find(key);
+            // a sheet with the Xbox's L and R in the PS2 layout: the pack's picture of it for that layout, else the PS2
+            // game's sheet, else its picture of the Xbox sheet with the PS2's cells drawn in (IndexPictures), else none
+            // (OwnCells): never the Xbox's buttons
+            const cv::Ps2Sheet* sheet = g_button_layout == 1 ? SheetOf(key.texture) : nullptr;
+            if (!sheet) {
+                it = Find(key);
+            } else {
+                it = index_.find(Key{key.texture, key.palette ^ kPs2Variant});
+                if (sheet->ps2 && (it == index_.end() || state_[it->second].cells)) {
+                    auto ps2 = Find(Key{sheet->ps2, key.palette});
+                    if (ps2 != index_.end()) it = ps2;
+                }
+                if (it == index_.end()) {
+                    tried = key;
+                    return 0;
+                }
+                if (state_[it->second].cells) {
+                    std::lock_guard lock(m_);
+                    std::copy(palette, palette + 16, state_[it->second].colours);
+                }
+            }
         }
         tried = key;
         if (it == index_.end()) {
@@ -735,6 +830,15 @@ public:
                 handed_ = {id, 256, 256, 256, 256};
             }
             return own_buttons_;
+        }
+        if (Own(id)) {
+            size_t n = size_t(id - kOwnCells);
+            if (n >= own_cells_.size()) return std::make_shared<gpu::Replacement>();
+            if (Observing()) {
+                std::lock_guard obs(obs_m_);
+                handed_ = {id, 256, 256, 256, 256};
+            }
+            return own_cells_[n];
         }
         Entry& e = state_[size_t(id - 1)];
         if (e.stage == Stage::Failed) return std::make_shared<gpu::Replacement>();  // empty: drawn as it was
@@ -1076,6 +1180,8 @@ private:
         Stage stage = Stage::Idle;
         std::shared_ptr<gpu::Replacement> pixels;
         uint32_t raw_w = 0, raw_h = 0;  // its file's size, before the size cap (LoadPicture)
+        const cv::Ps2Sheet* cells = nullptr;  // a PS2 layout version made here: the sheet's cells drawn in its picture
+        uint32_t colours[16] = {};            // in these colours, the texture's palette (A R G B), set by Match
     };
 
     // the textures folder; CV_TEXTURES set, its folders instead (separated by ;), a picture in an earlier one taking
@@ -1128,6 +1234,13 @@ private:
                 queue_.pop_front();
             }
             uint32_t raw_w = 0, raw_h = 0;
+            const cv::Ps2Sheet* cells;
+            uint32_t colours[16];
+            {
+                std::lock_guard lock(m_);
+                cells = state_[i].cells;
+                std::copy(std::begin(state_[i].colours), std::end(state_[i].colours), colours);
+            }
             std::shared_ptr<gpu::Replacement> r;
             // a picture that cannot be opened is drawn as the game's own (Failed), never the end of the game
             try {
@@ -1137,6 +1250,12 @@ private:
                 r = nullptr;
             }
             if (!r) LOGW("texpack: %s does not load", Utf8(files_[i].filename()).c_str());
+            if (r && cells) {
+                DrawCells(*r, *cells, colours);
+                static std::atomic<int> logged{0};
+                if (logged.fetch_add(1) < 16)
+                    LOGR("texpack: %s with the PS2 button cells drawn in", Utf8(files_[i].filename()).c_str());
+            }
             if (r && material_of_[i] >= 0) try {
                 const MaterialEntry& e = materials_[size_t(material_of_[i])];
                 auto m = std::make_shared<gpu::Material>();
@@ -1198,6 +1317,37 @@ private:
                 o[3] = uint8_t((alpha + 2) / 4);
             }
         return b;
+    }
+
+    // a sheet's PS2 cells (ps2_cells.h) drawn in a pack's picture of it, each texel the block of the picture's pixels
+    // it covers, in the texture's colours (A R G B, the Xbox's alpha, as the picture's is once loaded); its levels
+    // below made again
+    static void DrawCells(gpu::Replacement& r, const cv::Ps2Sheet& sheet, const uint32_t* colours) {
+        if (r.levels.empty() || !r.width || !r.height) return;
+        std::vector<uint8_t>& px = r.levels[0];
+        for (const cv::Ps2CellAt& at : sheet.at) {
+            if (!at.cell) continue;
+            uint32_t x0 = at.x * r.width / 256, x1 = (at.x + at.cell->width) * r.width / 256;
+            uint32_t y0 = at.y * r.height / 256, y1 = (at.y + at.cell->height) * r.height / 256;
+            for (uint32_t y = y0; y < y1 && y < r.height; y++)
+                for (uint32_t x = x0; x < x1 && x < r.width; x++) {
+                    int cx = std::clamp(int(uint64_t(x) * 256 / r.width) - at.x, 0, at.cell->width - 1);
+                    int cy = std::clamp(int(uint64_t(y) * 256 / r.height) - at.y, 0, at.cell->height - 1);
+                    char h = at.cell->rows[cy][cx];
+                    uint32_t c = colours[h <= '9' ? h - '0' : h - 'a' + 10];
+                    uint8_t* p = &px[(size_t(y) * r.width + x) * 4];
+                    p[0] = uint8_t(c);
+                    p[1] = uint8_t(c >> 8);
+                    p[2] = uint8_t(c >> 16);
+                    p[3] = uint8_t(c >> 24);
+                }
+        }
+        r.levels.resize(1);
+        for (uint32_t lw = r.width, lh = r.height; lw > 1 || lh > 1;) {
+            r.levels.push_back(Half(r.levels.back(), lw, lh));
+            lw = std::max(lw / 2, 1u);
+            lh = std::max(lh / 2, 1u);
+        }
     }
 
     // the worker's picture decoder: WIC on Windows; on Linux stb and the DDS reader (runtime/linux/image.h) need none
@@ -1321,7 +1471,7 @@ public:
         if (Observing()) {
             std::lock_guard lock(obs_m_);
             char b[768];
-            std::string name = scope_.largest.id && scope_.largest.id != kOwnButtons && scope_.largest.id <= files_.size()
+            std::string name = scope_.largest.id && !Own(scope_.largest.id) && scope_.largest.id <= files_.size()
                                    ? Utf8(files_[size_t(scope_.largest.id - 1)].filename())
                                    : std::string();
             std::snprintf(b, sizeof(b),
@@ -1409,6 +1559,9 @@ private:
     std::vector<int> material_of_;  // by picture, its material in materials_, -1 none
     std::vector<MaterialEntry> materials_;
     std::shared_ptr<const gpu::Replacement> own_buttons_;  // OwnButtons' picture, made once
+    std::vector<std::shared_ptr<const gpu::Replacement>> own_cells_;  // OwnCells' pictures, each made once
+    std::map<Key, uint64_t> own_cells_index_;                         // by sheet and palette, its picture there
+    std::set<uint64_t> own_cells_sheets_;                             // the sheets OwnCells has drawn
     // CV_TEXPACK_CENSUS's, on the render thread
     std::map<Key, int> census_index_;
     std::vector<CensusRow> census_list_;

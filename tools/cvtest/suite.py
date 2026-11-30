@@ -249,7 +249,7 @@ AREAS_BY_SCENARIO = {
     "bot": ("combat",), "route": ("boot", "combat"), "first-save": ("saves", "combat"),
     "keep-save": ("saves",), "load-save": ("saves",), "trevor": ("names-codes", "combat"),
     "crazy": ("names-codes", "combat"), "moai": ("saves", "settings-file"), "buttons": ("buttons", "input-pad"),
-    "buttons-live": ("buttons", "settings-menu"), "button-pictures": ("buttons", "texpack"),
+    "buttons-live": ("buttons", "settings-menu"), "button-pictures": ("buttons", "texpack"), "pause-arrows": ("buttons", "texpack"),
     "filters": ("texpack", "view"), "widescreen": ("widescreen", "hud", "map", "text-pc"),
     "pause-bars": ("widescreen", "hud"), "devil-name": ("devils", "hud", "text-pc"),
     "sky-lid": ("camera", "view", "widescreen"), "qol": ("settings-menu", "input-pad", "widescreen"),
@@ -366,7 +366,7 @@ PATH_AREAS = {
     "src/common/widescreen.cpp": ("widescreen", "hud", "map", "lockon"), "src/common/crest.h": ("launcher", "boot"),
     "src/common/guest_read.h": ("translation", "runner"),
     "src/common/keys.h": ("input-keys-mouse", "launcher", "settings-menu"),
-    "src/common/marks.h": ("settings-menu", "launcher", "runner"), "src/common/ps2_buttons.h": ("buttons",),
+    "src/common/marks.h": ("settings-menu", "launcher", "runner"), "src/common/ps2_buttons.h": ("buttons",), "src/common/ps2_cells.h": ("buttons",),
     "src/common/read_patch.h": ("translation", "map"), "src/common/release.h": RELEASE_TIER,
     "src/common/settings_version.h": ("settings-file",),
     "src/common/words.h": ("launcher", "settings-menu", "language"),
@@ -535,6 +535,7 @@ def last_seconds():
 LINUX_SAME = {
     "moai": "the Moai's pickup by the same code, its notice the language's picture",
     "buttons": "the button icons drawn by the same code, the sheet the language's picture",
+    "pause-arrows": "the arrows' PS2 cells drawn by the same code, the sheet the language's picture",
     "widescreen": "the frame squeezed by the same code whatever the words",
     "pause-bars": "the pause menu's columns by the same code, the words the language's pictures",
     "devil-name": "the name's title bar by the same code",
@@ -724,6 +725,14 @@ def tests():
         scenario("buttons-live", needs=["textures"]),  # the layout changed while the game runs
         # 1.14.0: a picture's version for the PS2 layout (the HD extras pack's tips with a triangle for the Y)
         scenario("button-pictures"),
+        # issue 36: the pause pages' arrows (their L and R, the PS2's L1 and R1 in the PS2 layout), both layouts with
+        # the pack off and on, from DJBLOPA's save (the arrows come with an Innocent Devil)
+        scenario("pause-arrows", needs=["textures", "save:user19eu"]),
+        scenario("pause-arrows", "--set", "translation=PTBR-PS2", test="pause-arrows-ptbr",
+                 needs=["textures", "save:user19eu", "translation"], env=folder_env("translation", "CV_MODS")),
+        *(scenario("pause-arrows", *eu, "--set", f"game_language={language}", test=f"pause-arrows-eu{suffix}",
+                   needs=["textures", "eu", "save:user19eu"])
+          for suffix, language in (("", 1), ("-de", 3), ("-fr", 4), ("-es", 5), ("-it", 6))),
         scenario("filters", test="filters-pack", needs=["textures"]),
         scenario("filters", "--set", "texture_pack=false", test="filters-nopack"),
         scenario("widescreen", quick=True),
