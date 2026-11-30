@@ -133,7 +133,10 @@ On top of Pazzi7054's port:
   and to try again in a few minutes. The check is a switch on the Game page (`update_check`, on by default). The
   release a folder holds is `version.txt` beside the launcher, which `release.bat` and `tools/linux/release.sh` write
   into the packages; a build folder without one is never offered an update. On Linux the launcher downloads with
-  `curl` (or `wget`) and unpacks with `tar`, as desktop Linux has them.
+  `curl` (or `wget`) and unpacks with `tar`, as desktop Linux has them. Its downloads (an update, AMD's and NVIDIA's
+  files) go straight to the game's folder through the system's proxy settings; one cut short or stalled is tried
+  again a few times and continued where it stopped, and one that fails says which step and why: no connection, the
+  server's answer, the connection cut, a full disk or a folder it cannot write, or the unpacking or copy after it.
 - **Program icon** - the game's crest, made from your copy when you build.
 - **Newer recompiler** - Xbox XBE Recomp moved up to its commit `91146ff`, this fork's changes kept as a patch.
 - **Requirements written out** - what a PC needs to play, down to which graphics can run it.

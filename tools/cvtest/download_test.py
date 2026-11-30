@@ -1,0 +1,491 @@
+"""The launcher's own downloads (launcher.cpp: Download by WinINet on Windows, FetchUrl by curl, else wget, on Linux)
+against a small HTTP server of the test's own on 127.0.0.1 (download_server.py), without the game and without the
+internet (issue 38: NVIDIA's 280 MB download failed near its end with error 2147500037, E_FAIL, whatever the step).
+
+usage: python -I tools/cvtest/download_test.py <release .zip or .tar.xz, or a build folder> [--keep] [--only <a,b>]
+The launcher is installed as launcher_test.py installs it (TEMP or /tmp), then, by its --fetch mode (the download
+alone, its outcome in update/fetch.txt: the failure's name and number and the player's sentence):
+  - plain: a made-up file of 8 MiB, whole
+  - cut-once: the connection cut at 80% once: it completes, continued from 80% by a Range request (through 1.15.0
+    Windows' URLDownloadToFile and Linux's curl gave up)
+  - reset-once: the same with the connection reset (an RST) rather than closed
+  - cut-always: cut at 80% every time: "cut" after its retries, and no file, no .part left
+  - 404, 503: their statuses, the 404 asked once, the 503 again; 503-once: asked again, it completes
+  - no-range: a server that takes no Range, cut once: it starts over and completes
+  - redirect: a 302 followed; redirect-cut: through the redirect, cut once, it completes
+  - connect: no server on the port: "connect"
+  - read-only: the folder not writable: "folder"; disk-full: "disk-full" (Linux: a 2 MiB tmpfs of a user namespace
+    of its own, unshare; Windows: CV_TEST_DISK_FULL, as a test there cannot fill a disk without an administrator)
+  - Linux: cut-once, cut-always, 404 and no-range again with wget alone on the PATH
+  - Windows, the unpacking (--unpack, Windows' tar.exe): a zip's named members out; in a folder named outside the code
+    page (Cyrillic, CJK); no tar.exe: "no-tar"; a broken zip and a member not in it: "unpack"
+  - the sidebar's note (CV_NOTE_SHOW): each failure's sentence in each of the seven languages under the language box,
+    never over it, and inside the sidebar
+  - the window: Download from NVIDIA (frame_generation 2; Linux: antialiasing 2, on an NVIDIA RTX card) asked of the server (CV_DOWNLOAD_FROM): cut once, it
+    completes and the pin still turns the made-up file away (the note says so); a 404 says so; closed while the
+    download stalls, the launcher is gone within seconds and leaves no part behind (through 1.15.0 its close waited
+    for the download's end)
+The report is in out/test/download-<time>; the install is deleted after a run that passed, unless --keep.
+"""
+import os
+import random
+import shutil
+import socket
+import subprocess
+import sys
+import tempfile
+import time
+import zipfile
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))  # cvtest.py beside this (python -I leaves it off)
+import cvtest  # noqa: E402
+import download_server  # noqa: E402
+import launcher_test  # noqa: E402
+
+LINUX = cvtest.LINUX
+EXE = cvtest.EXE
+LANGS = ("en", "pt-BR", "es", "it", "ru", "fr", "de")
+KINDS = ("connect", "status", "cut", "disk-full", "folder", "digest", "no-tar", "unpack", "copy")
+SIZE = 8 << 20
+# the vendor file the window's download asks for first (Windows: Streamline's zip; Linux: the DLSS SDK's licence)
+VENDOR = "LICENSE.txt" if LINUX else "streamline-sdk-v2.14.1.zip"
+
+
+def result(label, errors, warnings=()):
+    return {"step": "download", "label": label, "ok": not errors, "errors": list(errors), "warnings": list(warnings)}
+
+
+class Run:
+    def __init__(self, pkg, env, out, server, data):
+        self.pkg, self.env, self.out, self.server, self.data = pkg, env, out, server, data
+        self.launcher = pkg / ("CastlevaniaLauncher" + EXE)
+        self.work = pkg.parent / "downloads"
+        self.work.mkdir(exist_ok=True)
+
+    def fetch(self, url, to, more_env=None, prefix=(), timeout=240):
+        """the launcher's --fetch: its exit code, the failure's name and number, the sentence, the seconds it took"""
+        report = self.pkg / "update" / "fetch.txt"
+        report.unlink(missing_ok=True)
+        env = dict(self.env, **(more_env or {}))
+        started = time.time()
+        try:
+            code = subprocess.run([*prefix, str(self.launcher), "--fetch", url, str(to)], cwd=self.pkg, env=env,
+                                  timeout=timeout, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).returncode
+        except subprocess.TimeoutExpired:
+            code = None
+        lines = report.read_text(encoding="utf-8", errors="replace").splitlines() if report.exists() else []
+        kind, number = (lines[0].split() + ["", ""])[:2] if lines else ("", "")
+        return {"code": code, "kind": kind, "number": number, "sentence": lines[1] if len(lines) > 1 else "",
+                "seconds": round(time.time() - started, 1)}
+
+    def unpack(self, zip_path, into, names, tar=None):
+        report = self.pkg / "update" / "fetch.txt"
+        report.unlink(missing_ok=True)
+        args = [str(self.launcher), "--unpack", str(zip_path), str(into)] + (["--tar", str(tar)] if tar else []) + names
+        code = subprocess.run(args, cwd=self.pkg, env=self.env, timeout=120, stdout=subprocess.DEVNULL,
+                              stderr=subprocess.DEVNULL).returncode
+        lines = report.read_text(encoding="utf-8", errors="replace").splitlines() if report.exists() else []
+        kind, number = (lines[0].split() + ["", ""])[:2] if lines else ("", "")
+        return {"code": code, "kind": kind, "number": number, "sentence": lines[1] if len(lines) > 1 else ""}
+
+
+def said(r):
+    return f"exit {r['code']}, {r['kind'] or 'no report'} {r['number']}, \"{r['sentence']}\", {r.get('seconds', '?')} s"
+
+
+def fetch_case(run, name, options, want, *, more_env=None, prefix=(), tool="", folder=None, checks=None):
+    """one download of the made-up file by the launcher, options as download_server takes them; want: the failure's
+    name, "none" when it should go through"""
+    label = f"{name}{' (' + tool + ')' if tool else ''}"
+    folder = folder or run.work / label.replace(" ", "-").replace("(", "").replace(")", "")
+    folder.mkdir(parents=True, exist_ok=True)
+    to = folder / "made-up.bin"
+    to.unlink(missing_ok=True)
+    run.server.clear()
+    r = run.fetch(run.server.url(options, "made-up.bin"), to, more_env=more_env, prefix=prefix)
+    errors = []
+    if r["kind"] != want:
+        errors.append(f"{want} wanted: {said(r)}")
+    part = Path(str(to) + ".part")
+    if want == "none":
+        if not to.exists() or to.read_bytes() != run.data:
+            errors.append(f"the file is not whole ({to.stat().st_size if to.exists() else 'none'} of {SIZE} bytes)")
+        if r["code"] != 0:
+            errors.append(f"exit code {r['code']}")
+    else:
+        if to.exists() or part.exists():
+            errors.append(f"left behind: {', '.join(p.name for p in (to, part) if p.exists())}")
+        if not r["sentence"]:
+            errors.append("no sentence for the player")
+    reqs = run.server.requests("made-up.bin")
+    warnings = []
+    if checks:
+        checks(r, reqs, errors, warnings)
+    seen = "; ".join(f"{q['range'] or 'whole'}->{q['status']} {q['sent']}{' cut' if q['cut'] else ''}" for q in reqs)
+    detail = f"{said(r)}; server: {seen}"
+    print(f"  {'ok  ' if not errors else 'FAIL'} {label}: {detail}", flush=True)
+    return result(f"{label}: {want}" + (f" ({options})" if options != "-" else ""), errors,
+                  warnings + [detail])
+
+
+def continued(at):
+    """a later request asked for the rest, from where the part stopped: past its start, at most where the cut was (a
+    reset loses what was still on its way)"""
+    def check(r, reqs, errors, warnings):
+        cut = SIZE * at // 100
+        starts = [int(q["range"][6:-1]) for q in reqs[1:] if (q["range"] or "").startswith("bytes=")]
+        if not any(0 < s <= cut for s in starts):
+            errors.append(f"not continued from where it stopped, at most {cut} ({[q['range'] for q in reqs]})")
+    return check
+
+
+def asked_again(least):
+    def check(r, reqs, errors, warnings):
+        if len(reqs) < least:
+            errors.append(f"asked {len(reqs)} times, not {least} or more (a server busy for a moment is asked again)")
+    return check
+
+
+def asked_once(r, reqs, errors, warnings):
+    if len(reqs) != 1:
+        errors.append(f"asked {len(reqs)} times: a file that is not there is not asked again")
+
+
+def number_is(n):
+    def check(r, reqs, errors, warnings):
+        if r["number"] != str(n):
+            errors.append(f"its number is {r['number']}, not {n}")
+    return check
+
+
+def both(*checks):
+    def check(*a):
+        for c in checks:
+            c(*a)
+    return check
+
+
+def free_port():
+    s = socket.socket()
+    s.bind(("127.0.0.1", 0))
+    port = s.getsockname()[1]
+    s.close()
+    return port
+
+
+def read_only(folder, on):
+    if LINUX:
+        folder.chmod(0o555 if on else 0o755)
+    else:
+        user = os.environ.get("USERNAME", "")
+        if on:
+            subprocess.run(["icacls", str(folder), "/deny", f"{user}:(OI)(CI)(W,AD,WD)"], capture_output=True)
+        else:
+            subprocess.run(["icacls", str(folder), "/remove:d", user], capture_output=True)
+
+
+def download_cases(run, only):
+    results = []
+
+    def want(name):
+        return not only or name in only
+
+    if want("plain"):
+        results.append(fetch_case(run, "plain", "-", "none"))
+    if want("cut-once"):
+        results.append(fetch_case(run, "cut-once", "cutonce80", "none", checks=continued(80)))
+    if want("reset-once"):
+        results.append(fetch_case(run, "reset-once", "resetonce80", "none", checks=continued(80)))
+    if want("cut-always"):
+        results.append(fetch_case(run, "cut-always", "cut80", "cut", checks=asked_again(3)))
+    if want("404"):
+        results.append(fetch_case(run, "404", "status404", "status", checks=both(number_is(404), asked_once)))
+    if want("503"):
+        results.append(fetch_case(run, "503", "status503", "status", checks=both(number_is(503), asked_again(2))))
+    if want("503-once"):
+        results.append(fetch_case(run, "503-once", "status503once", "none", checks=asked_again(2)))
+    if want("no-range"):
+        def restarted(r, reqs, errors, warnings):
+            if len(reqs) < 2 or reqs[-1]["status"] != 200:
+                errors.append("not started over with the whole file")
+        results.append(fetch_case(run, "no-range", "norange,cutonce80", "none", checks=restarted))
+    if want("redirect"):
+        results.append(fetch_case(run, "redirect", "redirect", "none"))
+    if want("redirect-cut"):
+        def through(r, reqs, errors, warnings):
+            if not any(q["range"] for q in reqs):
+                warnings.append("the retry after the redirect asked for the whole file again (no Range)")
+        results.append(fetch_case(run, "redirect-cut", "redirect,cutonce80", "none", checks=through))
+    if want("connect"):
+        folder = run.work / "connect"
+        folder.mkdir(exist_ok=True)
+        to = folder / "made-up.bin"
+        r = run.fetch(f"http://127.0.0.1:{free_port()}/-/made-up.bin", to)
+        errors = [] if r["kind"] == "connect" else [f"connect wanted: {said(r)}"]
+        if to.exists() or Path(str(to) + ".part").exists():
+            errors.append("a file left behind")
+        print(f"  {'ok  ' if not errors else 'FAIL'} connect: {said(r)}", flush=True)
+        results.append(result("connect: no server on the port", errors, [said(r)]))
+    if want("read-only"):
+        folder = run.work / "read-only"
+        folder.mkdir(exist_ok=True)
+        read_only(folder, True)
+        try:
+            results.append(fetch_case(run, "read-only", "-", "folder", folder=folder))
+        finally:
+            read_only(folder, False)
+    if want("disk-full"):
+        if LINUX:
+            folder = run.work / "disk-full"
+            folder.mkdir(exist_ok=True)
+            probe = subprocess.run(["unshare", "-rm", "sh", "-c", f"mount -t tmpfs -o size=2m tmpfs '{folder}'"],
+                                   capture_output=True)
+            if probe.returncode != 0:
+                results.append(result("disk-full: a 2 MiB tmpfs", [f"unshare -rm could not mount a tmpfs: "
+                                                                   f"{probe.stderr.decode(errors='replace')[-200:]}"]))
+            else:
+                # the launcher inside the namespace whose tmpfs the folder is
+                results.append(fetch_case(run, "disk-full", "-", "disk-full", folder=folder, prefix=(
+                    "unshare", "-rm", "sh", "-c", f"mount -t tmpfs -o size=2m tmpfs '{folder}' && exec \"$0\" \"$@\"")))
+        else:
+            results.append(fetch_case(run, "disk-full", "-", "disk-full", more_env={"CV_TEST_DISK_FULL": str(1 << 20)}))
+    if LINUX:
+        # wget alone on the PATH (no curl)
+        bin_dir = run.work / "wget-only"
+        bin_dir.mkdir(exist_ok=True)
+        wget = shutil.which("wget", path="/usr/local/bin:/usr/bin:/bin")
+        if wget and not (bin_dir / "wget").exists():
+            (bin_dir / "wget").symlink_to(wget)
+        env = {"PATH": str(bin_dir)}
+        if not wget:
+            results.append(result("wget: the cases with wget alone", ["no wget on this PC"]))
+        else:
+            for name, options, w, checks in (("cut-once", "cutonce80", "none", continued(80)),
+                                             ("cut-always", "cut80", "cut", None),
+                                             ("404", "status404", "status", number_is(404)),
+                                             ("no-range", "norange,cutonce80", "none", None)):
+                if want(name):
+                    results.append(fetch_case(run, name, options, w, more_env=env, tool="wget", checks=checks))
+    return results
+
+
+def unpack_cases(run, only):
+    """Windows: the unpacking by Windows' tar.exe"""
+    results = []
+    names = ["license.txt", "bin/x64/sl.common.dll", "bin/x64/nvngx_dlss.license.txt"]
+
+    def make_zip(path):
+        path.parent.mkdir(parents=True, exist_ok=True)
+        with zipfile.ZipFile(path, "w", zipfile.ZIP_DEFLATED) as z:
+            for n in names + ["bin/x64/other.dll", "docs/readme.txt"]:
+                z.writestr(n, (n * 1000).encode())
+
+    def case(label, zip_path, into, members, want, tar=None):
+        into.mkdir(parents=True, exist_ok=True)
+        r = run.unpack(zip_path, into, members, tar)
+        errors = [] if r["kind"] == want else [f"{want} wanted: {said(r)}"]
+        if want == "none":
+            missing = [n for n in members if not (into / n).is_file()]
+            if missing:
+                errors.append(f"not unpacked: {missing}")
+        elif not r["sentence"]:
+            errors.append("no sentence for the player")
+        print(f"  {'ok  ' if not errors else 'FAIL'} {label}: {said(r)}", flush=True)
+        return result(label, errors, [said(r)])
+
+    base = run.work / "unpack"
+    if not only or "unpack" in only:
+        z = base / "plain" / "streamline.zip"
+        make_zip(z)
+        results.append(case("unpack: the named members out of a zip", z, z.parent, names, "none"))
+        odd = base / "загрузка ü 下载"
+        z = odd / "streamline.zip"
+        make_zip(z)
+        results.append(case("unpack: in a folder named outside the code page (загрузка ü 下载)", z, odd, names, "none"))
+        z = base / "no-tar" / "streamline.zip"
+        make_zip(z)
+        results.append(case("unpack: no tar.exe", z, z.parent, names, "no-tar", tar=base / "none" / "tar.exe"))
+        z = base / "broken" / "streamline.zip"
+        z.parent.mkdir(parents=True, exist_ok=True)
+        z.write_bytes(random.Random(7).randbytes(100000))
+        results.append(case("unpack: a broken zip", z, z.parent, names, "unpack"))
+        z = base / "missing" / "streamline.zip"
+        make_zip(z)
+        results.append(case("unpack: a member not in the zip", z, z.parent, names + ["bin/x64/not-there.dll"], "unpack"))
+    return results
+
+
+def note_cases(run):
+    """each failure's sentence in each language, held in the sidebar's note (CV_NOTE_SHOW): under the language box,
+    not over it, and inside the sidebar (the sentences are short: the sidebar is narrow)"""
+    errors, worst = [], {}
+    for code in LANGS:
+        launcher_test.set_settings(run.pkg, launcher_language=code)
+        for kind in KINDS:
+            la = launcher_test.Launcher(run.pkg, run.env, run.out, args=("--page", "graphics"),
+                                        more_env={"CV_NOTE_SHOW": f"{kind},12345"})
+            try:
+                got = launcher_test.wait(lambda: (lambda c: c.get("note") and c.get("language") and c)(
+                    la.read().get("controls", {})), 8)
+                texts = la.read().get("texts", [])
+                if not got:
+                    errors.append(f"{code} {kind}: no note drawn (controls {sorted(la.read().get('controls', {}))[:8]})")
+                    continue
+                note, box = got["note"], got["language"]
+                side = max([v[2] for k, v in got.items() if k.startswith("page.")] + [box[2]])
+                worst[code] = max(worst.get(code, (0, "")), (note[3] - note[1], kind))
+                if note[1] < box[3] - 1:
+                    errors.append(f"{code} {kind}: the note {note} runs over the language box {box}")
+                if note[2] > side + 2:
+                    errors.append(f"{code} {kind}: the note {note} runs past the sidebar's edge {side}")
+                if kind not in ("disk-full", "digest", "no-tar") and not any("12345" in t for t in texts):
+                    errors.append(f"{code} {kind}: its number not in its words ({texts[:3]})")
+                if code == "de" and kind == "copy":
+                    la.shot(f"note-{code}-{kind}")
+            finally:
+                la.close()
+    launcher_test.set_settings(run.pkg, launcher_language="en")
+    tall = ", ".join(f"{c} {h}px ({k})" for c, (h, k) in worst.items())
+    print(f"  {'ok  ' if not errors else 'FAIL'} the note in seven languages: tallest {tall}", flush=True)
+    return result("the sidebar's note: each failure's sentence in each language, under the language box", errors,
+                  [f"tallest note per language: {tall}"])
+
+
+def window_cases(run, only):
+    """the Graphics page's Download from NVIDIA, asked of the test's server (CV_DOWNLOAD_FROM)"""
+    results = []
+    # Windows: frame generation by NVIDIA DLSS shows its download on any card; Linux: DLSS anti-aliasing, on an NVIDIA
+    # RTX card (this PC's, through WSL's Direct3D 12)
+    if LINUX:
+        launcher_test.set_settings(run.pkg, antialiasing=2, frame_generation=0, launcher_language="en")
+    else:
+        launcher_test.set_settings(run.pkg, frame_generation=2, antialiasing=0, launcher_language="en")
+    env = {"CV_DOWNLOAD_FROM": run.server.base}
+    button = "Download from NVIDIA"
+
+    def leftovers():
+        return [str(p.relative_to(run.pkg)) for p in run.pkg.rglob("*") if p.name.endswith(".part")
+                or p.name == "streamline-download"]
+
+    def note_says(la, words, timeout):
+        return launcher_test.wait(lambda: any(words in t for t in la.read().get("texts", [])), timeout)
+
+    for label, options, words in (("window-cut", "cutonce80", "The download is not the expected file"),
+                                  ("window-404", "status404", "the server answered 404")):
+        if only and label not in only:
+            continue
+        run.server.clear()
+        run.server.options_for[VENDOR] = options
+        la = launcher_test.Launcher(run.pkg, run.env, run.out, args=("--page", "graphics"), more_env=env)
+        errors = []
+        try:
+            if not la.click(button):
+                errors.append(f"no {button} button ({sorted(la.read().get('controls', {}))[:12]})")
+            elif not note_says(la, words, 90):
+                errors.append(f"the note never said \"{words}\" ({la.read().get('texts', [])})")
+            reqs = run.server.requests(VENDOR)
+            if options.startswith("cut") and not any(q["range"] for q in reqs[1:]):
+                errors.append(f"not continued after the cut ({[(q['range'], q['status']) for q in reqs]})")
+            if (run.pkg / "streamline").is_dir() and any((run.pkg / "streamline").iterdir()):
+                errors.append("files put in streamline from a download that is not NVIDIA's")
+        finally:
+            la.close()
+        if leftovers():
+            errors.append(f"left behind: {leftovers()}")
+        detail = "; ".join(f"{q['range'] or 'whole'}->{q['status']} {q['sent']}" for q in run.server.requests(VENDOR))
+        print(f"  {'ok  ' if not errors else 'FAIL'} {label}: {detail}", flush=True)
+        results.append(result(f"{label}: Download from NVIDIA, {options}: \"{words}\"", errors, [detail]))
+
+    if not only or "window-close" in only:
+        run.server.clear()
+        run.server.options_for[VENDOR] = "stall"
+        la = launcher_test.Launcher(run.pkg, run.env, run.out, args=("--page", "graphics"), more_env=env)
+        errors, took = [], None
+        try:
+            if not la.click(button):
+                errors.append(f"no {button} button")
+            elif not launcher_test.wait(lambda: any(q["sent"] >= 65536 for q in run.server.requests(VENDOR)), 30):
+                errors.append("the download never reached the server")
+            else:
+                time.sleep(1.5)
+                if la.proc.poll() is not None:
+                    errors.append(f"the launcher ended by itself (exit code {la.proc.returncode}) before its close")
+                started = time.time()
+                if LINUX:
+                    # the launcher's window closed (SDL's quit on SIGTERM), its own process alone: not curl or wget,
+                    # which cvtest.close_window's whole family would end too
+                    os.kill(la.proc.pid, 15)
+                else:
+                    cvtest.close_window(la.proc, la.win)
+                try:
+                    la.proc.wait(timeout=20)
+                    took = round(time.time() - started, 1)
+                    if la.proc.returncode != 0:
+                        errors.append(f"it ended with exit code {la.proc.returncode}, not 0")
+                    if took > 8:
+                        errors.append(f"it took {took} s to close")
+                except subprocess.TimeoutExpired:
+                    errors.append("still running 20 s after its window was closed (its close waits for the download)")
+        finally:
+            if la.proc.poll() is None:
+                la.close()
+        time.sleep(0.5)
+        if leftovers():
+            errors.append(f"left behind: {leftovers()}")
+        print(f"  {'ok  ' if not errors else 'FAIL'} window-close: closed in {took} s", flush=True)
+        results.append(result("window-close: closed while the download stalls, gone within seconds, nothing left",
+                              errors, [f"closed in {took} s"]))
+    run.server.options_for.clear()
+    launcher_test.set_settings(run.pkg, frame_generation=0, antialiasing=0)
+    return results
+
+
+def main():
+    args = [a for i, a in enumerate(sys.argv[1:], 1) if not a.startswith("--") and sys.argv[i - 1] != "--only"]
+    if len(args) != 1:
+        print(__doc__)
+        return 2
+    only = set(sys.argv[sys.argv.index("--only") + 1].split(",")) if "--only" in sys.argv else set()
+    release = Path(args[0]).resolve()
+    out = cvtest.REPO / "out" / "test" / f"download-{time.strftime('%Y%m%d-%H%M%S')}"
+    out.mkdir(parents=True)
+    installed = launcher_test.setup(release, "download")
+    if not installed:
+        return 2
+    root, pkg, env, _ = installed
+    launcher_test.set_settings(pkg, launcher_language="en", update_check=False)
+    data = random.Random(38).randbytes(SIZE)
+    server = download_server.Server({"made-up.bin": data, VENDOR: data})
+    run = Run(pkg, env, out, server, data)
+    results = []
+    try:
+        print("downloads (--fetch):", flush=True)
+        results += download_cases(run, only)
+        if not LINUX:
+            print("unpacking (--unpack):", flush=True)
+            results += unpack_cases(run, only)
+        if not only or "note" in only:
+            print("the sidebar's note:", flush=True)
+            results.append(note_cases(run))
+        print("the window:", flush=True)
+        results += window_cases(run, only)
+    finally:
+        server.close()
+    failed = any(not r["ok"] for r in results)
+    cvtest.report(out, "download", results, failed)
+    for r in results:
+        print(f"{'ok  ' if r['ok'] else 'FAIL'} {r['label']}" + "".join(f"\n       {e}" for e in r["errors"]))
+    print(f"{'FAILED' if failed else 'passed'}: {out / 'report.md'}")
+    if not failed and "--keep" not in sys.argv:
+        for p in (run.work / "read-only",):
+            if p.exists():
+                read_only(p, False)
+        shutil.rmtree(root, ignore_errors=True)
+    else:
+        print(f"kept: {pkg}")
+    return 1 if failed else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

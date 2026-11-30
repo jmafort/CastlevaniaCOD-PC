@@ -20,19 +20,17 @@
 #include <dxgi1_6.h>
 #include <shellapi.h>
 #include <shlobj.h>
-#include <urlmon.h>
 #include <wincodec.h>
 #include <wininet.h>
 #include <wrl/client.h>
 #else
 // Linux: an SDL window drawn with OpenGL, the graphics cards Vulkan's, pictures stb's (the SDK's linux/)
 #include <SDL3/SDL.h>
+#include <signal.h>
 #include <spawn.h>
 #include <sys/wait.h>
 #include <vkd3d.h>
 #include <vulkan/vulkan.h>
-
-#include <mutex>
 
 #include "kernel/crypto.h"
 #include "linux/image.h"
@@ -54,6 +52,7 @@ extern char** environ;
 #include <filesystem>
 #include <fstream>
 #include <cwchar>
+#include <mutex>
 #include <string>
 #include <string_view>
 #include <thread>
@@ -1473,6 +1472,102 @@ fs::path PackageFolder(const fs::path& unpacked) {
     return from;
 }
 
+// Why a download (the vendors' files, an update's package), its unpacking or its copy failed, as the player's one
+// sentence says it (Say): the step, and the cause where it is known, with its own number. Through 1.15.0 each said "The
+// download failed (error N)", most with Windows' E_FAIL, whatever the step (issue 38)
+enum class Failure {
+    None,
+    Connect,   // no answer from the server: no connection, its name not found, a proxy or a secure channel that
+               // failed (the system's error; on Linux curl's or wget's exit code)
+    Status,    // the server answered something else than the file: its HTTP status
+    Cut,       // the connection cut or stalled once the file was coming, and again on each retry
+    DiskFull,  // the disk full while it was saved
+    Folder,    // the file not made, written or put in place in its folder (read-only, not allowed): the system's error
+    Digest,    // not the file pinned, or not the size and SHA-256 GitHub gives: never used
+    NoTar,     // the system's tar, which unpacks it, not there
+    Unpack,    // tar failed: its exit code, or the system's error when it could not be started
+    Copy,      // a file not copied into its place (in use, held by an antivirus): the system's error
+    Stopped,   // the launcher closed meanwhile
+};
+// each by name, for the tests' report (--fetch) and CV_NOTE_SHOW
+constexpr const char* kFailureNames[] = {"none",   "connect", "status", "cut",    "disk-full", "folder",
+                                         "digest", "no-tar",  "unpack", "copy",   "stopped"};
+struct Failed {
+    Failure why = Failure::None;
+    uint64_t code = 0;
+    explicit operator bool() const { return why != Failure::None; }
+};
+
+// the failure as the player reads it, one short sentence (the sidebar's note is narrow); empty for none or Stopped
+std::string Say(const Failed& f) {
+    std::string n = std::to_string(f.code);
+    switch (f.why) {
+        case Failure::Connect: return F("The download could not connect (error {}): check the connection.", {n});
+        case Failure::Status: return F("The download failed: the server answered {}. Try again later.", {n});
+        case Failure::Cut: return F("The download was cut off (error {}): check the connection and try again.", {n});
+        case Failure::DiskFull: return T("The download failed: the disk is full.");
+        case Failure::Folder: return F("The download could not be saved in the game's folder (error {}).", {n});
+        case Failure::Digest: return T("The download is not the expected file: try again.");
+        case Failure::NoTar:
+            return T(CV_WIN_LINUX("Windows' tar.exe, which unpacks the download, is missing.",
+                                  "The system's tar, which unpacks the download, is missing."));
+        case Failure::Unpack: return F("The download could not be unpacked (error {}).", {n});
+        case Failure::Copy: return F("The files could not be copied into the game's folder (error {}).", {n});
+        default: return {};
+    }
+}
+
+// CV_DOWNLOAD_FROM=http://127.0.0.1:<port>, for tests (tools/cvtest/download_test.py): the vendors' files asked of the
+// test's own server on this PC, by the same paths, instead of their hosts; any other value is not taken. Their pins
+// hold as ever: a file that is not the vendor's is never used
+std::string DownloadFrom(const std::string& url) {
+    const char* from = std::getenv("CV_DOWNLOAD_FROM");
+    if (!from || std::strncmp(from, "http://127.0.0.1:", 17) != 0) return url;
+    size_t host = url.find("://");
+    size_t path = host == std::string::npos ? std::string::npos : url.find('/', host + 3);
+    if (path == std::string::npos) return url;
+    std::string base = from;
+    while (!base.empty() && base.back() == '/') base.pop_back();
+    return base + url.substr(path);
+}
+
+// A download's retries: a cut connection, a timeout or a server busy for a moment tried again after a short wait,
+// continued from where it stopped; kTries times in a row without a byte more, kMaxTries in all
+constexpr int kTries = 5, kMaxTries = 40;
+int RetryWait(int failures) {
+    static const int kMs[] = {1000, 2000, 4000, 4000};
+    return kMs[std::min<size_t>(size_t(std::max(failures, 1) - 1), std::size(kMs) - 1)];
+}
+
+// a download's way to stop when the launcher closes: Stop ends at once a transfer that waits on the network (Windows:
+// its WinINet handles closed from the closing thread, which ends a call that waits on them; Linux: curl or wget ended),
+// and the worker's next step sees stop. The launcher's close then does not wait for the download to end
+struct Cancel {
+    std::atomic<bool> stop{false};
+    std::mutex m;
+#ifdef _WIN32
+    HINTERNET net = nullptr, request = nullptr;
+#else
+    pid_t pid = 0;
+#endif
+    void Stop() {
+        stop = true;
+        std::lock_guard<std::mutex> l(m);
+#ifdef _WIN32
+        if (request) InternetCloseHandle(request);
+        if (net) InternetCloseHandle(net);
+        request = net = nullptr;
+#else
+        if (pid > 0) kill(pid, SIGTERM);
+#endif
+    }
+    // a wait of ms, cut short by Stop; false when stopped
+    bool Wait(int ms) {
+        for (int t = 0; t < ms && !stop; t += 50) std::this_thread::sleep_for(std::chrono::milliseconds(50));
+        return !stop;
+    }
+};
+
 #ifdef _WIN32
 // each download's SHA-256 as AMD and NVIDIA released it at those versions: a file that differs (a changed or broken
 // download) is deleted, never used
@@ -1523,77 +1618,242 @@ bool AsPinned(const fs::path& file) {
     return false;
 }
 
+// CV_TEST_DISK_FULL=<bytes>, for tests (tools/cvtest/download_test.py): a download's write past that many bytes fails as
+// on a full disk (Windows' tests cannot fill a disk without an administrator's rights; Linux's fill a small tmpfs)
+uint64_t TestDiskFull() {
+    const char* v = std::getenv("CV_TEST_DISK_FULL");
+    return v && *v ? std::strtoull(v, nullptr, 10) : UINT64_MAX;
+}
+
+Failed WriteFailed(DWORD e) {
+    return {e == ERROR_DISK_FULL || e == ERROR_HANDLE_DISK_FULL ? Failure::DiskFull : Failure::Folder, e};
+}
+
+// url into to by WinINet, as the release lookup asks GitHub (HttpRequest): the system's proxy settings, redirects
+// followed, nothing kept in the internet cache (urlmon's URLDownloadToFile, used through 1.15.0, downloaded through
+// it, could not continue a cut download and said little more than E_FAIL). Written straight into <to>.part and put
+// in place once whole, so a file is whole or not there; its progress from to from + span. A cut connection, a timeout
+// or a server busy for a moment is tried again after a short wait, continued from where it stopped (a Range request:
+// GitHub's hosts take them; from the start where the server does not)
+Failed Download(const std::wstring& url, const fs::path& to, std::atomic<float>& progress, float from, float span,
+                Cancel& cancel) {
+    fs::path part = to;
+    part += L".part";
+    std::error_code ec;
+    fs::remove(part, ec);
+    HINTERNET net = InternetOpenW(L"CastlevaniaLauncher", INTERNET_OPEN_TYPE_PRECONFIG, nullptr, nullptr, 0);
+    if (!net) return {Failure::Connect, GetLastError()};
+    DWORD ms = 30000;
+    InternetSetOptionW(net, INTERNET_OPTION_CONNECT_TIMEOUT, &ms, sizeof(ms));
+    InternetSetOptionW(net, INTERNET_OPTION_RECEIVE_TIMEOUT, &ms, sizeof(ms));
+    {
+        std::lock_guard<std::mutex> l(cancel.m);
+        if (cancel.stop) {
+            InternetCloseHandle(net);
+            return {Failure::Stopped};
+        }
+        cancel.net = net;
+    }
+    // a handle closed by the worker, unless Stop closed it already
+    auto close = [&](HINTERNET& slot, HINTERNET h) {
+        std::lock_guard<std::mutex> l(cancel.m);
+        if (slot == h && h) InternetCloseHandle(h);
+        if (slot == h) slot = nullptr;
+    };
+    const DWORD flags = INTERNET_FLAG_RELOAD | INTERNET_FLAG_NO_CACHE_WRITE | INTERNET_FLAG_PRAGMA_NOCACHE |
+                        INTERNET_FLAG_NO_COOKIES | INTERNET_FLAG_NO_UI;
+    const uint64_t full = TestDiskFull();
+    HANDLE file = INVALID_HANDLE_VALUE;
+    uint64_t have = 0;    // the part's bytes
+    bool answered = false;  // the server answered once: a later failure to reach it is a cut, not no connection
+    bool done = false;
+    int failures = 0;     // in a row without going further
+    uint64_t best = 0;    // the furthest the part got
+    Failed fail;
+    std::vector<char> buf(1 << 16);
+    for (int attempt = 0; attempt < kMaxTries && !done; attempt++) {
+        if (attempt && !cancel.Wait(RetryWait(failures))) {
+            fail = {Failure::Stopped};
+            break;
+        }
+        std::wstring range = L"Range: bytes=" + std::to_wstring(have) + L"-\r\n";
+        HINTERNET h = InternetOpenUrlW(net, url.c_str(), have ? range.c_str() : nullptr, have ? DWORD(-1) : 0, flags, 0);
+        if (!h) {
+            DWORD e = GetLastError();
+            if (cancel.stop) {
+                fail = {Failure::Stopped};
+                break;
+            }
+            fail = {answered ? Failure::Cut : Failure::Connect, e};
+            if (++failures >= kTries) break;
+            continue;
+        }
+        {
+            std::lock_guard<std::mutex> l(cancel.m);
+            if (cancel.stop) {
+                InternetCloseHandle(h);
+                fail = {Failure::Stopped};
+                break;
+            }
+            cancel.request = h;
+        }
+        answered = true;
+        DWORD status = 0, len = sizeof(status);
+        HttpQueryInfoW(h, HTTP_QUERY_STATUS_CODE | HTTP_QUERY_FLAG_NUMBER, &status, &len, nullptr);
+        uint64_t length = 0;  // this answer's body, 0 when not said
+        wchar_t text[128] = {};
+        len = sizeof(text);
+        if (HttpQueryInfoW(h, HTTP_QUERY_CONTENT_LENGTH, text, &len, nullptr)) length = std::wcstoull(text, nullptr, 10);
+        // a range's answer, Content-Range: "bytes <first>-<last>/<whole>", or "bytes */<whole>" with 416
+        uint64_t first = UINT64_MAX, whole = 0;
+        text[0] = 0;
+        len = sizeof(text);
+        if (HttpQueryInfoW(h, HTTP_QUERY_CONTENT_RANGE, text, &len, nullptr)) {
+            const wchar_t* p = std::wcschr(text, L' ');
+            if (p && p[1] != L'*') first = std::wcstoull(p + 1, nullptr, 10);
+            if (const wchar_t* slash = std::wcschr(text, L'/')) whole = std::wcstoull(slash + 1, nullptr, 10);
+        }
+        uint64_t total = 0;  // the whole file's size, 0 when not known
+        if (status == 206 && have && first == have) {
+            total = whole ? whole : have + length;
+        } else if (status == 200 || (status == 206 && first == 0)) {
+            have = 0;  // the whole file again: the server takes no Range
+            total = status == 206 && whole ? whole : length;
+        } else if (status == 416 && have && whole == have) {
+            close(cancel.request, h);
+            done = true;  // the part was whole already
+            break;
+        } else if ((status == 206 || status == 416) && have) {
+            close(cancel.request, h);
+            have = 0;  // a range that is not the one asked: from the start
+            fail = {Failure::Cut, ERROR_INTERNET_CONNECTION_ABORTED};
+            if (++failures >= kTries) break;
+            continue;
+        } else {
+            close(cancel.request, h);
+            fail = {Failure::Status, status};
+            // a server busy or failing for a moment is asked again; a file not there (404), not allowed, is not
+            if (!(status >= 500 || status == 408 || status == 429) || ++failures >= kTries) break;
+            continue;
+        }
+        if (file == INVALID_HANDLE_VALUE) {
+            file = CreateFileW(part.c_str(), GENERIC_WRITE, FILE_SHARE_READ, nullptr, OPEN_ALWAYS, FILE_ATTRIBUTE_NORMAL,
+                               nullptr);
+            if (file == INVALID_HANDLE_VALUE) {
+                fail = WriteFailed(GetLastError());
+                close(cancel.request, h);
+                break;
+            }
+        }
+        LARGE_INTEGER at;
+        at.QuadPart = LONGLONG(have);
+        SetFilePointerEx(file, at, nullptr, FILE_BEGIN);
+        SetEndOfFile(file);
+        uint64_t got = 0;
+        DWORD cut = 0;  // the read's error: the connection cut or stalled
+        bool wrote = true;
+        for (;;) {
+            DWORD n = 0;
+            if (!InternetReadFile(h, buf.data(), DWORD(buf.size()), &n)) {
+                cut = GetLastError();
+                break;
+            }
+            if (n == 0) break;
+            DWORD w = 0;
+            if (have + n > full) {
+                SetLastError(ERROR_DISK_FULL);
+                wrote = false;
+            } else {
+                wrote = WriteFile(file, buf.data(), n, &w, nullptr) && w == n;
+            }
+            if (!wrote) {
+                fail = WriteFailed(GetLastError());
+                break;
+            }
+            have += n;
+            got += n;
+            if (total) progress = from + span * float(double(std::min(have, total)) / double(total));
+            if (cancel.stop) break;
+        }
+        close(cancel.request, h);
+        if (!wrote) break;
+        if (cancel.stop) {
+            fail = {Failure::Stopped};
+            break;
+        }
+        // an end before the length said (the connection closed early), or nothing at all, is a cut too
+        if (!cut && ((total && have < total) || have == 0)) cut = ERROR_INTERNET_CONNECTION_ABORTED;
+        if (!cut) {
+            done = true;
+            break;
+        }
+        fail = {Failure::Cut, cut};
+        if (have > best) {
+            best = have;
+            failures = 0;  // further than ever: the count starts again
+        }
+        if (++failures >= kTries) break;
+    }
+    if (file != INVALID_HANDLE_VALUE) CloseHandle(file);
+    close(cancel.net, net);
+    if (done) {
+        fail = {};
+        fs::remove(to, ec);
+        fs::rename(part, to, ec);
+        if (ec) fail = {Failure::Folder, uint64_t(ec.value())};
+    }
+    if (fail) fs::remove(part, ec);
+    return fail;
+}
+
+// Windows' own tar (System32's, in Windows 10 since 1803) takes the named files out of a zip (all of them with none
+// named). It runs in the folder it unpacks into, given the zip by a path relative to it: Windows 10's tar (bsdtar 3.3)
+// takes its command line in the ANSI code page, so a folder named outside it (a user's name in another script) would
+// reach it as question marks. Its outcome: NoTar when it is not there, else its exit code
+Failed Extract(const fs::path& zip, const fs::path& into, const std::vector<std::wstring>& names, Cancel* cancel,
+               const fs::path& tar_exe = {}) {
+    fs::path tar = tar_exe;
+    if (tar.empty()) {
+        wchar_t sys[MAX_PATH] = {};
+        GetSystemDirectoryW(sys, MAX_PATH);
+        tar = fs::path(sys) / L"tar.exe";
+    }
+    std::error_code ec;
+    if (!fs::is_regular_file(tar, ec)) return {Failure::NoTar, ERROR_FILE_NOT_FOUND};
+    fs::path rel = fs::relative(zip, into, ec);
+    if (ec || rel.empty()) rel = zip;
+    std::wstring cmd = L"\"" + tar.wstring() + L"\" -xf \"" + rel.wstring() + L"\"";
+    for (const std::wstring& n : names) cmd += L" \"" + n + L"\"";
+    STARTUPINFOW si{sizeof(si)};
+    PROCESS_INFORMATION pi{};
+    if (!CreateProcessW(tar.c_str(), cmd.data(), nullptr, nullptr, FALSE, CREATE_NO_WINDOW, nullptr, into.c_str(), &si,
+                        &pi)) {
+        DWORD e = GetLastError();
+        return {e == ERROR_FILE_NOT_FOUND || e == ERROR_PATH_NOT_FOUND ? Failure::NoTar : Failure::Unpack, e};
+    }
+    while (WaitForSingleObject(pi.hProcess, 100) == WAIT_TIMEOUT) {
+        if (cancel && cancel->stop) {
+            TerminateProcess(pi.hProcess, 1);
+            WaitForSingleObject(pi.hProcess, 5000);
+            break;
+        }
+    }
+    DWORD code = 1;
+    GetExitCodeProcess(pi.hProcess, &code);
+    CloseHandle(pi.hThread);
+    CloseHandle(pi.hProcess);
+    if (cancel && cancel->stop) return {Failure::Stopped};
+    return code == 0 ? Failed{} : Failed{Failure::Unpack, code};
+}
+
 struct FrameGenDownload {
     std::atomic<bool> running{false};
     std::atomic<float> progress{0};
     std::atomic<uint32_t> kind{0};
     std::string result;
+    Failed failed;  // the last download's, for the tests' --download-framegen
     std::thread worker;
-
-    // URLDownloadToFile's progress
-    struct Progress : IBindStatusCallback {
-        std::atomic<float>* out;
-        float from, span;
-        HRESULT STDMETHODCALLTYPE QueryInterface(REFIID id, void** p) override {
-            if (id == IID_IUnknown || id == IID_IBindStatusCallback) {
-                *p = this;
-                return S_OK;
-            }
-            *p = nullptr;
-            return E_NOINTERFACE;
-        }
-        ULONG STDMETHODCALLTYPE AddRef() override { return 1; }
-        ULONG STDMETHODCALLTYPE Release() override { return 1; }
-        HRESULT STDMETHODCALLTYPE OnStartBinding(DWORD, IBinding*) override { return S_OK; }
-        HRESULT STDMETHODCALLTYPE GetPriority(LONG*) override { return E_NOTIMPL; }
-        HRESULT STDMETHODCALLTYPE OnLowResource(DWORD) override { return S_OK; }
-        HRESULT STDMETHODCALLTYPE OnProgress(ULONG done, ULONG total, ULONG, LPCWSTR) override {
-            if (total) *out = from + span * float(double(done) / double(total));
-            return S_OK;
-        }
-        HRESULT STDMETHODCALLTYPE OnStopBinding(HRESULT, LPCWSTR) override { return S_OK; }
-        HRESULT STDMETHODCALLTYPE GetBindInfo(DWORD*, BINDINFO*) override { return S_OK; }
-        HRESULT STDMETHODCALLTYPE OnDataAvailable(DWORD, DWORD, FORMATETC*, STGMEDIUM*) override { return S_OK; }
-        HRESULT STDMETHODCALLTYPE OnObjectAvailable(REFIID, IUnknown*) override { return S_OK; }
-    };
-
-    // url to file through a .part beside it, so a file is whole or not there
-    bool Fetch(const std::wstring& url, const fs::path& to, float from, float span, HRESULT& hr) {
-        fs::path part = to;
-        part += L".part";
-        Progress p{};
-        p.out = &progress;
-        p.from = from;
-        p.span = span;
-        hr = URLDownloadToFileW(nullptr, url.c_str(), part.c_str(), 0, &p);
-        std::error_code ec;
-        if (FAILED(hr) || fs::file_size(part, ec) == 0) {
-            fs::remove(part, ec);
-            if (SUCCEEDED(hr)) hr = E_FAIL;
-            return false;
-        }
-        fs::rename(part, to, ec);
-        if (ec) hr = HRESULT_FROM_WIN32(ec.value());
-        return !ec;
-    }
-
-    // Windows' own tar takes the named files out of a zip
-    static bool Extract(const fs::path& zip, const fs::path& into, const std::vector<std::wstring>& names) {
-        wchar_t sys[MAX_PATH];
-        GetSystemDirectoryW(sys, MAX_PATH);
-        std::wstring cmd = L"\"" + std::wstring(sys) + L"\\tar.exe\" -xf \"" + zip.wstring() + L"\" -C \"" + into.wstring() + L"\"";
-        for (const std::wstring& n : names) cmd += L" \"" + n + L"\"";
-        STARTUPINFOW si{sizeof(si)};
-        PROCESS_INFORMATION pi{};
-        if (!CreateProcessW(nullptr, cmd.data(), nullptr, nullptr, FALSE, CREATE_NO_WINDOW, nullptr, nullptr, &si, &pi))
-            return false;
-        WaitForSingleObject(pi.hProcess, INFINITE);
-        DWORD code = 1;
-        GetExitCodeProcess(pi.hProcess, &code);
-        CloseHandle(pi.hThread);
-        CloseHandle(pi.hProcess);
-        return code == 0;
-    }
+    Cancel cancel;
 
     void Start(uint32_t k, fs::path game) {
         if (running) return;
@@ -1603,62 +1863,50 @@ struct FrameGenDownload {
         kind = k;
         result.clear();
         worker = std::thread([this, k, game] {
-            CoInitializeEx(nullptr, COINIT_MULTITHREADED);
-            HRESULT hr = S_OK;
             std::error_code ec;
-            bool ok = true;
+            Failed f;
             fs::create_directories(game / L"licences", ec);
+            auto url = [](const std::wstring& u) { return Wide(DownloadFrom(Utf8(u))); };
             if (k == 1) {
-                ok = Fetch(std::wstring(kFsrRaw) + L"docs/license.md", game / L"licences" / L"AMD-FidelityFX-licence.md", 0, 0.02f, hr);
+                f = Download(url(std::wstring(kFsrRaw) + L"docs/license.md"), game / L"licences" / L"AMD-FidelityFX-licence.md",
+                             progress, 0, 0.02f, cancel);
                 constexpr int n = int(std::size(kFsrFiles));
-                for (int i = 0; ok && i < n; i++) {
-                    ok = Fetch(std::wstring(kFsrRaw) + L"signedbin/" + kFsrFiles[i], game / kFsrFiles[i],
-                               0.02f + 0.98f * float(i) / n, 0.98f / n, hr);
-                    if (ok && !AsPinned(game / kFsrFiles[i])) {
-                        ok = false;
-                        hr = TRUST_E_BAD_DIGEST;
-                    }
+                for (int i = 0; !f && i < n; i++) {
+                    f = Download(url(std::wstring(kFsrRaw) + L"signedbin/" + kFsrFiles[i]), game / kFsrFiles[i], progress,
+                                 0.02f + 0.98f * float(i) / n, 0.98f / n, cancel);
+                    if (!f && !AsPinned(game / kFsrFiles[i])) f = {Failure::Digest, uint32_t(TRUST_E_BAD_DIGEST)};
                 }
             } else {
                 fs::path tmp = game / L"streamline-download";
                 fs::create_directories(tmp, ec);
                 fs::path zip = tmp / L"streamline.zip";
-                ok = Fetch(kDlssZip, zip, 0, 0.95f, hr);
-                if (ok && !AsPinned(zip)) {
-                    ok = false;
-                    hr = TRUST_E_BAD_DIGEST;
-                }
+                f = Download(url(kDlssZip), zip, progress, 0, 0.95f, cancel);
+                if (!f && !AsPinned(zip)) f = {Failure::Digest, uint32_t(TRUST_E_BAD_DIGEST)};
                 std::vector<std::wstring> names{L"license.txt", L"bin/x64/nvngx_dlss.license.txt", L"bin/x64/reflex.license.txt"};
-                for (const wchar_t* f : kDlssFiles) names.push_back(std::wstring(L"bin/x64/") + f);
-                if (ok && !Extract(zip, tmp, names)) {
-                    ok = false;
-                    hr = E_FAIL;
-                }
-                if (ok) {
+                for (const wchar_t* d : kDlssFiles) names.push_back(std::wstring(L"bin/x64/") + d);
+                if (!f) f = Extract(zip, tmp, names, &cancel);
+                if (!f) {
+                    // each copied, the first that is not saying why (a file in use, held by an antivirus)
+                    auto copy = [&](const fs::path& a, const fs::path& b) {
+                        fs::copy_file(a, b, fs::copy_options::overwrite_existing, ec);
+                        if (ec && !f) f = {Failure::Copy, uint64_t(ec.value())};
+                    };
                     fs::create_directories(game / L"streamline", ec);
-                    for (const wchar_t* f : kDlssFiles) {
-                        fs::copy_file(tmp / L"bin" / L"x64" / f, game / L"streamline" / f, fs::copy_options::overwrite_existing, ec);
-                        if (ec) ok = false;
-                    }
-                    fs::copy_file(tmp / L"license.txt", game / L"licences" / L"NVIDIA-Streamline-licence.txt",
-                                  fs::copy_options::overwrite_existing, ec);
-                    fs::copy_file(tmp / L"bin" / L"x64" / L"nvngx_dlss.license.txt",
-                                  game / L"licences" / L"NVIDIA-DLSS-licence.txt", fs::copy_options::overwrite_existing, ec);
-                    fs::copy_file(tmp / L"bin" / L"x64" / L"reflex.license.txt",
-                                  game / L"licences" / L"NVIDIA-Reflex-licence.txt", fs::copy_options::overwrite_existing, ec);
-                    if (!ok) hr = E_FAIL;
+                    for (const wchar_t* d : kDlssFiles) copy(tmp / L"bin" / L"x64" / d, game / L"streamline" / d);
+                    copy(tmp / L"license.txt", game / L"licences" / L"NVIDIA-Streamline-licence.txt");
+                    copy(tmp / L"bin" / L"x64" / L"nvngx_dlss.license.txt", game / L"licences" / L"NVIDIA-DLSS-licence.txt");
+                    copy(tmp / L"bin" / L"x64" / L"reflex.license.txt", game / L"licences" / L"NVIDIA-Reflex-licence.txt");
                 }
                 fs::remove_all(tmp, ec);
             }
             progress = 1;
-            result = ok ? T("Downloaded. The game uses them from its next start.")
-                        : F("The download failed (error {}): check the connection and try again.",
-                            {std::to_string(uint32_t(hr))});
-            CoUninitialize();
+            failed = f;
+            result = !f ? T("Downloaded. The game uses them from its next start.") : Say(f);
             running = false;
         });
     }
     ~FrameGenDownload() {
+        cancel.Stop();
         if (worker.joinable()) worker.join();
     }
 };
@@ -1710,35 +1958,14 @@ struct Updater {
     PortRelease latest;  // the newest release, from Check (read by the frame once state says so)
     std::string own;    // the release here
     std::string error;  // Failed's reason, a number
+    Failed failed;      // and its step, when the download or the unpacking failed (the card then says which)
     bool game_open = false;  // Failed as the game was running
     std::thread worker;
+    Cancel cancel;
 
     bool Busy() const {
         State s = state;
         return s == State::Checking || s == State::Downloading || s == State::Installing;
-    }
-
-    // URLDownloadToFile keeps what it fetched: the list is asked for anew each time
-    static bool FetchFresh(const std::wstring& url, const fs::path& to, std::atomic<float>& progress, float from,
-                           float span, HRESULT& hr) {
-        DeleteUrlCacheEntryW(url.c_str());
-        FrameGenDownload::Progress p{};
-        p.out = &progress;
-        p.from = from;
-        p.span = span;
-        fs::path part = to;
-        part += L".part";
-        hr = URLDownloadToFileW(nullptr, url.c_str(), part.c_str(), 0, &p);
-        std::error_code ec;
-        if (FAILED(hr) || fs::file_size(part, ec) == 0) {
-            fs::remove(part, ec);
-            if (SUCCEEDED(hr)) hr = E_FAIL;
-            return false;
-        }
-        fs::remove(to, ec);
-        fs::rename(part, to, ec);
-        if (ec) hr = HRESULT_FROM_WIN32(ec.value());
-        return !ec;
     }
 
     void Check(bool enabled) {
@@ -1784,7 +2011,6 @@ struct Updater {
         game_open = false;
         PortRelease r = latest;
         worker = std::thread([this, r] {
-            CoInitializeEx(nullptr, COINIT_MULTITHREADED);
             std::error_code ec;
             fs::path game = ExeDir(), dir = game / L"update", unpacked = dir / L"unpacked";
             fs::remove_all(unpacked, ec);
@@ -1792,19 +2018,19 @@ struct Updater {
             fs::path zip = dir / Wide(r.asset);
             HRESULT hr = S_OK;
             // checked against the size and SHA-256 GitHub gives: a package is never used unchecked
-            bool ok = !r.sha256.empty();
-            if (!ok) hr = TRUST_E_BAD_DIGEST;
-            ok = ok && FetchFresh(Wide(r.url), zip, progress, 0, 0.9f, hr);
-            if (ok && ((r.size && fs::file_size(zip, ec) != r.size) || Sha256File(zip) != r.sha256)) {
-                ok = false;  // not the file GitHub has: never used
-                hr = TRUST_E_BAD_DIGEST;
-            }
-            if (ok) {
+            Failed f;
+            if (r.sha256.empty()) f = {Failure::Digest, uint32_t(TRUST_E_BAD_DIGEST)};
+            if (!f) f = Download(Wide(r.url), zip, progress, 0, 0.9f, cancel);
+            if (!f && ((r.size && fs::file_size(zip, ec) != r.size) || Sha256File(zip) != r.sha256))
+                f = {Failure::Digest, uint32_t(TRUST_E_BAD_DIGEST)};  // not the file GitHub has: never used
+            if (!f) {
                 state = State::Installing;
                 fs::create_directories(unpacked, ec);
-                ok = FrameGenDownload::Extract(zip, unpacked, {});
-                if (!ok) hr = E_FAIL;
+                f = Extract(zip, unpacked, {}, &cancel);
             }
+            failed = f;
+            bool ok = !f;
+            if (f) hr = HRESULT(f.code);
             fs::path from = ok ? PackageFolder(unpacked) : fs::path();
             if (ok && from.empty()) {
                 ok = false;
@@ -1827,7 +2053,6 @@ struct Updater {
             if (ok) fs::remove(zip, ec);
             progress = 1;
             if (!ok) error = std::to_string(uint32_t(hr));
-            CoUninitialize();
             state = ok ? State::Restart : State::Failed;
         });
     }
@@ -1847,6 +2072,7 @@ struct Updater {
     }
 
     ~Updater() {
+        cancel.Stop();
         if (worker.joinable()) worker.join();
     }
 };
@@ -1946,44 +2172,6 @@ std::string Sha256File(const fs::path& file) {
     return s.Hex();
 }
 
-// url to file by the system's curl, else its wget, through a .part beside it, so a file is whole or not there; its
-// progress by the part's size (when the size is known). code: the tool's exit code, 127 when there is neither
-bool FetchUrl(const std::string& url, const fs::path& to, uint64_t size, std::atomic<float>& progress, float from,
-              float span, int& code) {
-    fs::path part = to;
-    part += ".part";
-    std::error_code ec;
-    fs::remove(part, ec);
-    code = 127;
-    for (int tool = 0; tool < 2; tool++) {
-        std::vector<std::string> args =
-            tool == 0 ? std::vector<std::string>{"curl", "-fsSL", "--retry", "2", "--connect-timeout", "30", "-o", part.string(), url}
-                      : std::vector<std::string>{"wget", "-q", "-t", "3", "-T", "30", "-O", part.string(), url};
-        std::vector<char*> argv;
-        for (std::string& a : args) argv.push_back(a.data());
-        argv.push_back(nullptr);
-        pid_t pid = 0;
-        if (posix_spawnp(&pid, argv[0], nullptr, nullptr, argv.data(), environ) != 0) continue;  // not here: the other
-        int status = 0;
-        for (;;) {
-            pid_t r = waitpid(pid, &status, WNOHANG);
-            if (r == pid || (r < 0 && errno != EINTR)) break;
-            uint64_t have = fs::file_size(part, ec);
-            if (!ec && size) progress = from + span * float(std::min(1.0, double(have) / double(size)));
-            std::this_thread::sleep_for(std::chrono::milliseconds(100));
-        }
-        code = WIFEXITED(status) ? WEXITSTATUS(status) : 1;
-        if (code == 0 && fs::file_size(part, ec) > 0 && !ec) {
-            fs::rename(part, to, ec);
-            if (!ec) return true;
-            code = 1;
-        }
-        fs::remove(part, ec);
-        return false;  // the tool ran and failed: the other would too
-    }
-    return false;
-}
-
 // a program run to its end: its exit code, 127 when it could not be started
 int RunTool(std::vector<std::string> args) {
     std::vector<char*> argv;
@@ -1995,6 +2183,165 @@ int RunTool(std::vector<std::string> args) {
     while (waitpid(pid, &status, 0) < 0 && errno == EINTR) {
     }
     return WIFEXITED(status) ? WEXITSTATUS(status) : 1;
+}
+
+// the last answer's status and Location in the headers curl (-D) or wget (-S, in its log) wrote: the answer after
+// any redirect followed
+HttpAnswer ReadHeaders(const fs::path& hdr) {
+    HttpAnswer a;
+    std::ifstream f(hdr, std::ios::binary);
+    std::string line;
+    while (std::getline(f, line)) {
+        size_t p = line.find_first_not_of(" \t");
+        if (p == std::string::npos) continue;
+        std::string v = line.substr(p);
+        while (!v.empty() && (v.back() == '\r' || v.back() == ' ')) v.pop_back();
+        std::string low = v.substr(0, 9);
+        for (char& c : low) c = char(std::tolower(uint8_t(c)));
+        if (v.compare(0, 5, "HTTP/") == 0) {
+            size_t sp = v.find(' ');
+            a.status = sp == std::string::npos ? 0 : std::atoi(v.c_str() + sp + 1);
+            a.location.clear();  // a later answer's own
+        } else if (low == "location:") {
+            std::string l = v.substr(9);
+            l.erase(0, l.find_first_not_of(' '));
+            a.location = l.substr(0, l.find(' '));  // wget adds " [following]"
+        }
+    }
+    return a;
+}
+
+// a write that failed: the disk full when it has no room left for the rest (curl and wget say only "write error")
+Failed WriteFailed(const fs::path& part, uint64_t size, int code) {
+    std::error_code ec;
+    fs::space_info s = fs::space(part.parent_path(), ec);
+    uint64_t have = fs::file_size(part, ec);
+    uint64_t rest = size > have ? size - have : 0;
+    if (!ec && s.available < std::max<uint64_t>(rest, 1 << 20)) return {Failure::DiskFull, uint64_t(ENOSPC)};
+    return {Failure::Folder, uint64_t(code)};
+}
+
+// url into to by the system's curl, else its wget, through <to>.part, put in place once whole, so a file is whole or
+// not there; its progress by the part's size (when size, the file's, is known). A cut connection, a timeout or a
+// server busy for a moment is tried again after a short wait, continued from where it stopped (curl -C -, wget -c;
+// from the start where the server takes no Range), as on Windows. Through 1.15.0 curl's own --retry 2 started a cut
+// download over and gave up on a cut (curl's exit code 18), and the message said only the tool's exit code
+Failed FetchUrl(const std::string& url, const fs::path& to, uint64_t size, std::atomic<float>& progress, float from,
+                float span, Cancel& cancel) {
+    fs::path part = to, hdr = to;
+    part += ".part";
+    hdr += ".headers";
+    std::error_code ec;
+    fs::remove(part, ec);
+    // the part made here first: a folder that is not writable says so by its own error
+    if (FILE* f = std::fopen(part.c_str(), "wb")) {
+        std::fclose(f);
+    } else {
+        int e = errno;
+        return {e == ENOSPC ? Failure::DiskFull : Failure::Folder, uint64_t(e)};
+    }
+    int tool = 0;  // curl, else wget
+    bool answered = false, done = false;
+    int failures = 0;
+    uint64_t best = 0;
+    Failed fail;
+    for (int attempt = 0; attempt < kMaxTries && !done; attempt++) {
+        if (attempt && !cancel.Wait(RetryWait(failures))) {
+            fail = {Failure::Stopped};
+            break;
+        }
+        fs::remove(hdr, ec);
+        uint64_t before = fs::file_size(part, ec);
+        if (ec) before = 0;
+        std::vector<std::string> args;
+        if (tool == 0) {
+            // -f: a status of 400 or more is an exit code (22), not its page written; a stall of 30 s a timeout (28)
+            args = {"curl", "-fsSL", "--connect-timeout", "30", "-Y", "1", "-y", "30", "-D", hdr.string(), "-o", part.string()};
+            if (before) args.insert(args.end(), {"-C", "-"});
+        } else {
+            args = {"wget", "-S", "-t", "1", "-T", "30", "-o", hdr.string(), "-O", part.string()};
+            if (before) args.push_back("-c");
+        }
+        args.push_back(url);
+        std::vector<char*> argv;
+        for (std::string& a : args) argv.push_back(a.data());
+        argv.push_back(nullptr);
+        pid_t pid = 0;
+        {
+            std::lock_guard<std::mutex> l(cancel.m);
+            if (cancel.stop) {
+                fail = {Failure::Stopped};
+                break;
+            }
+            if (posix_spawnp(&pid, argv[0], nullptr, nullptr, argv.data(), environ) != 0) pid = 0;
+            cancel.pid = pid;
+        }
+        if (!pid) {
+            if (tool++ == 0) {  // not here: the other
+                attempt--;
+                continue;
+            }
+            fail = {Failure::Connect, 127};  // neither
+            break;
+        }
+        int status = 0;
+        for (;;) {
+            pid_t r = waitpid(pid, &status, WNOHANG);
+            if (r == pid || (r < 0 && errno != EINTR)) break;
+            uint64_t have = fs::file_size(part, ec);
+            if (!ec && size) progress = from + span * float(std::min(1.0, double(have) / double(size)));
+            std::this_thread::sleep_for(std::chrono::milliseconds(100));
+        }
+        {
+            std::lock_guard<std::mutex> l(cancel.m);
+            cancel.pid = 0;
+        }
+        int code = WIFEXITED(status) ? WEXITSTATUS(status) : 1;
+        if (cancel.stop) {
+            fail = {Failure::Stopped};
+            break;
+        }
+        uint64_t now = fs::file_size(part, ec);
+        if (ec) now = 0;
+        HttpAnswer a = ReadHeaders(hdr);
+        if (a.status) answered = true;
+        bool retry = true;
+        if (code == 0 && now > 0) {
+            done = true;
+            break;
+        } else if (code == 0) {
+            fail = {Failure::Cut, 0};  // nothing came
+        } else if ((tool == 0 && code == 22) || (tool == 1 && code == 8)) {
+            fail = {Failure::Status, uint64_t(a.status)};
+            // a server busy or failing for a moment is asked again; a file not there (404), not allowed, is not
+            retry = a.status >= 500 || a.status == 408 || a.status == 429;
+        } else if (tool == 0 && code == 33) {
+            fs::resize_file(part, 0, ec);  // the server takes no Range: from the start
+            fail = {Failure::Cut, uint64_t(code)};
+            now = 0;
+        } else if ((tool == 0 && code == 23) || (tool == 1 && code == 3)) {
+            fail = WriteFailed(part, size, code);
+            retry = false;
+        } else {
+            // curl's 18 (cut short), 56 and 52 (cut), 28 (stalled), 92 (HTTP/2's stream), wget's 4 (network): a cut
+            // once the server answered, else no connection (curl's 6 or 7, a name not found or no answer)
+            fail = {answered || now > before ? Failure::Cut : Failure::Connect, uint64_t(code)};
+        }
+        if (!retry) break;
+        if (now > best) {
+            best = now;
+            failures = 0;  // further than ever: the count starts again
+        }
+        if (++failures >= kTries) break;
+    }
+    fs::remove(hdr, ec);
+    if (done) {
+        fail = {};
+        fs::rename(part, to, ec);
+        if (ec) fail = {Failure::Folder, uint64_t(ec.value())};
+    }
+    if (fail) fs::remove(part, ec);
+    return fail;
 }
 
 // an HTTP request by the system's curl, else its wget: its status and Location (from the headers they write into
@@ -2017,26 +2364,7 @@ HttpAnswer HttpRequest(const std::string& url, const fs::path* to, bool follow) 
         if (tool == 0 && follow) args.push_back("-L");
         args.push_back(url);
         if (RunTool(args) == 127) continue;  // not here: the other
-        std::ifstream f(hdr, std::ios::binary);
-        std::string line;
-        while (std::getline(f, line)) {
-            size_t p = line.find_first_not_of(" \t");
-            if (p == std::string::npos) continue;
-            std::string v = line.substr(p);
-            while (!v.empty() && (v.back() == '\r' || v.back() == ' ')) v.pop_back();
-            std::string low = v.substr(0, 9);
-            for (char& c : low) c = char(std::tolower(uint8_t(c)));
-            if (v.compare(0, 5, "HTTP/") == 0) {
-                size_t sp = v.find(' ');
-                a.status = sp == std::string::npos ? 0 : std::atoi(v.c_str() + sp + 1);
-                a.location.clear();  // a later answer's own
-            } else if (low == "location:") {
-                std::string l = v.substr(9);
-                l.erase(0, l.find_first_not_of(' '));
-                a.location = l.substr(0, l.find(' '));  // wget adds " [following]"
-            }
-        }
-        f.close();
+        a = ReadHeaders(hdr);
         fs::remove(hdr, ec);
         if (to && a.status != 200) fs::remove(*to, ec);
         return a;
@@ -2050,11 +2378,9 @@ struct FrameGenDownload {
     std::atomic<float> progress{0};
     std::atomic<uint32_t> kind{0};
     std::string result;
+    Failed failed;  // the last download's, for the tests' --download-framegen
     std::thread worker;
-
-    bool Fetch(const std::string& url, const fs::path& to, uint64_t size, float from, float span, int& code) {
-        return FetchUrl(url, to, size, progress, from, span, code);
-    }
+    Cancel cancel;
 
     void Start(uint32_t k, fs::path game) {
         if (running || k != 2) return;
@@ -2066,8 +2392,7 @@ struct FrameGenDownload {
         worker = std::thread([this, game] {
             uint64_t total = 0, done = 0;
             for (const DlssSdkFile& f : kDlssSdkFiles) total += f.size;
-            int code = 0;
-            bool ok = true;
+            Failed fail;
             std::error_code ec;
             for (const DlssSdkFile& f : kDlssSdkFiles) {
                 fs::path to = game / f.to;
@@ -2075,22 +2400,22 @@ struct FrameGenDownload {
                 float from = float(double(done) / double(total)), span = float(double(f.size) / double(total));
                 done += f.size;
                 if (fs::is_regular_file(to, ec) && fs::file_size(to, ec) == f.size && Sha256File(to) == f.sha256) continue;
-                ok = Fetch(std::string(kDlssSdkRaw) + f.from, to, f.size, from, span, code);
-                if (ok && Sha256File(to) != f.sha256) {
+                fail = FetchUrl(DownloadFrom(std::string(kDlssSdkRaw) + f.from), to, f.size, progress, from, span, cancel);
+                if (!fail && Sha256File(to) != f.sha256) {
                     // not the file NVIDIA released at that version: never used
                     fs::remove(to, ec);
-                    ok = false;
-                    code = 200;
+                    fail = {Failure::Digest, 200};
                 }
-                if (!ok) break;
+                if (fail) break;
             }
             progress = 1;
-            result = ok ? T("Downloaded. The game uses them from its next start.")
-                        : F("The download failed (error {}): check the connection and try again.", {std::to_string(code)});
+            failed = fail;
+            result = !fail ? T("Downloaded. The game uses them from its next start.") : Say(fail);
             running = false;
         });
     }
     ~FrameGenDownload() {
+        cancel.Stop();
         if (worker.joinable()) worker.join();
     }
 };
@@ -2106,8 +2431,10 @@ struct Updater {
     PortRelease latest;  // the newest release, from Check (read by the frame once state says so)
     std::string own;    // the release here
     std::string error;  // Failed's reason, a number
+    Failed failed;      // and its step, when the download or the unpacking failed (the card then says which)
     bool game_open = false;  // Failed as the game was running
     std::thread worker;
+    Cancel cancel;
 
     bool Busy() const {
         State s = state;
@@ -2164,21 +2491,22 @@ struct Updater {
             fs::remove_all(unpacked, ec);
             fs::create_directories(dir, ec);
             fs::path archive = dir / r.asset;
-            int code = 0;
             // checked against the size and SHA-256 GitHub gives: a package is never used unchecked
-            bool ok = !r.sha256.empty();
-            if (!ok) code = 200;
-            ok = ok && FetchUrl(r.url, archive, r.size, progress, 0, 0.9f, code);
-            if (ok && ((r.size && fs::file_size(archive, ec) != r.size) || Sha256File(archive) != r.sha256)) {
-                ok = false;  // not the file GitHub has: never used
-                code = 200;
-            }
-            if (ok) {
+            Failed f;
+            if (r.sha256.empty()) f = {Failure::Digest, 200};
+            if (!f) f = FetchUrl(r.url, archive, r.size, progress, 0, 0.9f, cancel);
+            if (!f && ((r.size && fs::file_size(archive, ec) != r.size) || Sha256File(archive) != r.sha256))
+                f = {Failure::Digest, 200};  // not the file GitHub has: never used
+            if (!f) {
                 state = State::Installing;
                 fs::create_directories(unpacked, ec);
-                code = RunTool({"tar", "-xJf", archive.string(), "-C", unpacked.string()});
-                ok = code == 0;
+                int code = RunTool({"tar", "-xJf", archive.string(), "-C", unpacked.string()});
+                if (code == 127) f = {Failure::NoTar, 127};
+                else if (code) f = {Failure::Unpack, uint64_t(code)};
             }
+            failed = f;
+            bool ok = !f;
+            int code = int(f.code);
             fs::path from = ok ? PackageFolder(unpacked) : fs::path();
             if (ok && from.empty()) {
                 ok = false;
@@ -2216,6 +2544,7 @@ struct Updater {
     }
 
     ~Updater() {
+        cancel.Stop();
         if (worker.joinable()) worker.join();
     }
 };
@@ -3742,6 +4071,14 @@ public:
         // CV_UPDATE_SHOW=<release>[,failed]: the update card as with that release on offer, or as after its update
         // failed, for a test of the row's words and buttons in each language (launcher_test.py); nothing was asked of
         // GitHub (CV_NO_UPDATE_CHECK with it) and no package is named
+        // CV_NOTE_SHOW=<failure>,<number> (kFailureNames: folder,5): the sidebar's note as after a download that failed
+        // so, held, for a test of where each sentence is drawn in each language (download_test.py)
+        if (const char* show = std::getenv("CV_NOTE_SHOW"); show && *show) {
+            std::string v = show;
+            for (size_t i = 0; i < std::size(kFailureNames); i++)
+                if (v.compare(0, v.find(','), kFailureNames[i]) == 0)
+                    note_test_ = {Failure(i), std::strtoull(v.c_str() + std::min(v.size(), v.find(',') + 1), nullptr, 10)};
+        }
         if (const char* show = std::getenv("CV_UPDATE_SHOW"); show && *show) {
             std::string v = show;
             bool failed = v.size() > 7 && v.compare(v.size() - 7, 7, ",failed") == 0;
@@ -3751,6 +4088,7 @@ public:
             updater_.latest.tag = v;
             updater_.latest.date = "2026-01-01";
             updater_.error = "12007";
+            updater_.failed = {Failure::Connect, 12007};
             updater_.state = failed ? Updater::State::Failed : Updater::State::Available;
         }
     }
@@ -3938,6 +4276,7 @@ private:
         float language = reset - S(4) - 2 * line - S(14) - ImGui::GetFrameHeight();
         if (ImGui::GetCursorPosY() < language) ImGui::SetCursorPosY(language);
         LanguageChoice();
+        if (note_test_) Note(Say(note_test_));  // CV_NOTE_SHOW's, held
         float age = float(ImGui::GetTime() - status_time_);
         if (!status_.empty() && age < 4) {
             float alpha = std::clamp(4 - age, 0.0f, 1.0f), wrap = ImGui::GetContentRegionAvail().x - S(16);
@@ -3945,6 +4284,8 @@ private:
             ImGui::SetCursorPos({x + S(16), reset - S(4) - h});
             ImGui::PushTextWrapPos(x + S(16) + wrap);
             Text(g_small, Fade(kMuted, alpha), status_.c_str());
+            g_marks.Mark("note");
+            g_marks.Text(status_);  // its words, for the tests
             ImGui::PopTextWrapPos();
         }
         ImGui::SetCursorPos({x, reset});
@@ -4067,8 +4408,9 @@ private:
             case State::Installing: Progress(updater_.progress, {S(420), S(30)}, T("Unpacking and installing...")); break;
             case State::Restart: status(kIconCheck, kGreen, T("Restarting the launcher...")); break;
             case State::Failed:
-                status(kIconWarn, kRed, updater_.game_open ? T("Close the game before updating.")
-                                            : F("The update failed (error {}): check the connection and try again.", {updater_.error}));
+                status(kIconWarn, kRed, updater_.game_open ? std::string(T("Close the game before updating."))
+                                        : updater_.failed ? Say(updater_.failed)
+                                        : F("The update failed (error {}): check the connection and try again.", {updater_.error}));
                 break;
             default: break;
         }
@@ -5313,6 +5655,7 @@ private:
     Updater updater_;
     std::string status_, saved_, shown_language_;
     double status_time_ = -100;
+    Failed note_test_;  // CV_NOTE_SHOW's failure, its sentence held in the note
     bool rescan_ = false;
     int shortcut_ = 0;  // the Desktop shortcut row's last try: 1 made, 2 not
     std::vector<cv::TranslationPack> packs_;  // the fan translations in mods (common/translation_packs.h)
@@ -5348,6 +5691,47 @@ void PaintFrame() {
 }
 #endif
 
+// a download's outcome without the window, for tests (tools/cvtest/download_test.py): update/fetch.txt beside the
+// launcher, the failure's name (none), its number, then the sentence the player would read, in the launcher's language
+void WriteFetchReport(const Failed& f) {
+    std::error_code ec;
+    fs::create_directories(ExeDir() / "update", ec);
+    std::ofstream out(ExeDir() / "update" / "fetch.txt", std::ios::binary);
+    out << kFailureNames[int(f.why)] << " " << f.code << "\n" << Say(f) << "\n";
+}
+
+// --fetch <url> <to>, for tests: the launcher's own download of url into the file to (retries, continuing where it
+// stopped, through <to>.part), as the vendors' files and an update's package are downloaded; and, on Windows,
+// --unpack <zip> <into> [--tar <tar.exe>] [<name>...]: their unpacking by tar (System32's, unless given). The
+// outcome in update/fetch.txt (WriteFetchReport); exit code 0 when it went through, 1 when not, 2 a wrong command
+int TestFetch(const std::vector<std::string>& args) {
+    Settings settings;  // the language the sentence is in
+    settings.Load();
+    words::Set(settings.language);
+    if (args.size() < 3) return 2;
+    std::atomic<float> progress{0};
+    Cancel cancel;
+    Failed f;
+#ifdef _WIN32
+    if (args[0] == "--fetch") {
+        f = Download(Wide(args[1]), fs::path(Wide(args[2])), progress, 0, 1, cancel);
+    } else {
+        fs::path tar;
+        std::vector<std::wstring> names;
+        for (size_t i = 3; i < args.size(); i++) {
+            if (args[i] == "--tar" && i + 1 < args.size()) tar = fs::path(Wide(args[++i]));
+            else names.push_back(Wide(args[i]));
+        }
+        f = Extract(fs::path(Wide(args[1])), fs::path(Wide(args[2])), names, &cancel, tar);
+    }
+#else
+    if (args[0] != "--fetch") return 2;
+    f = FetchUrl(args[1], fs::path(args[2]), 0, progress, 0, 1, cancel);
+#endif
+    WriteFetchReport(f);
+    return f ? 1 : 0;
+}
+
 }  // namespace
 
 #ifdef _WIN32
@@ -5356,6 +5740,14 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR, int show) {
     if (std::wcsstr(GetCommandLineW(), L"--list-gpus")) return ListGpus();
     SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
     CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);  // WIC, for the pack's logo
+    {
+        int argc = 0;
+        wchar_t** argv = CommandLineToArgvW(GetCommandLineW(), &argc);
+        std::vector<std::string> args;
+        for (int a = 1; a < argc; a++) args.push_back(Utf8(argv[a]));
+        LocalFree(argv);
+        if (!args.empty() && (args[0] == "--fetch" || args[0] == "--unpack")) return TestFetch(args);
+    }
     // --download-framegen 1 (AMD FSR 3) or 2 (NVIDIA DLSS): the Graphics page's download, without the window; exit
     // code 0 once the files are there
     if (const wchar_t* at = std::wcsstr(GetCommandLineW(), L"--download-framegen ")) {
@@ -5364,6 +5756,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR, int show) {
         FrameGenDownload d;
         d.Start(kind, ExeDir());
         if (d.worker.joinable()) d.worker.join();
+        WriteFetchReport(d.failed);
         return HaveFrameGen(ExeDir(), kind) ? 0 : 1;
     }
     // --update-check: the newest release looked up without the window, the answer in update\check.txt (the state and
@@ -5496,6 +5889,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR, int show) {
 #else
 // Linux: SDL's window at the display's scale, drawn with OpenGL 3; ImGui's input from the SDK's SDL layer
 int main(int argc, char** argv) {
+    if (argc > 1 && !std::strcmp(argv[1], "--fetch")) return TestFetch(std::vector<std::string>(argv + 1, argv + argc));
     for (int a = 1; a < argc; a++)
         if (!std::strcmp(argv[a], "--check-fonts")) return CheckFonts();
         else if (!std::strcmp(argv[a], "--list-gpus")) return ListGpus();
@@ -5508,6 +5902,7 @@ int main(int argc, char** argv) {
             d.Start(kind, ExeDir());
             if (d.worker.joinable()) d.worker.join();
             if (!d.result.empty()) std::printf("%s\n", d.result.c_str());
+            WriteFetchReport(d.failed);
             return HaveFrameGen(ExeDir(), kind) ? 0 : 1;
         } else if (!std::strcmp(argv[a], "--update-check") || !std::strcmp(argv[a], "--update-apply")) {
             // as on Windows: the newest release looked up without the window, the answer in update/check.txt; exit

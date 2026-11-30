@@ -342,6 +342,7 @@ AREAS_BY_ROW = {
     "install-eu-folder": ("install-update", "discs"), "install-eu-de": ("install-update", "discs", "language"),
     "install-ptbr": ("install-update", "translation"), "launcher-ptbr": ("launcher", "translation"), "launcher-keep": ("launcher", "settings-file"),
     "install-dlss": ("install-update", "render-aa-upscale"), "update": ("install-update", "launcher"),
+    "download": ("launcher", "install-update"), "download-core": ("launcher", "install-update"),
     "launcher": ("launcher", "install-update", "settings-file"), "discs": ("discs",), "gpu": ("adapters",),
 }
 # what the files of the repository are about: a changed file's areas (--changed), by its path's longest prefix in
@@ -386,6 +387,8 @@ PATH_AREAS = {
     "tools/cvtest/launcher_test.py": ("launcher",), "tools/cvtest/launcher_play.py": ("launcher", "translation"),
     "tools/cvtest/launcher_keep.py": ("launcher", "settings-file"),
     "tools/cvtest/update_test.py": ("install-update",), "tools/cvtest/discs.py": ("discs",),
+    "tools/cvtest/download_test.py": ("launcher", "install-update"),
+    "tools/cvtest/download_server.py": ("launcher", "install-update"),
     "tools/cvtest/probe": ("texpack",), "tools/cvtest/bakeoff.py": (),
     # a scenario or a route: the rows that play it (scenario_rows), not an area
     "tools/cvtest/scenarios/": "scenario", "tools/cvtest/routes/": "route",
@@ -411,6 +414,7 @@ RELEASE_ROWS = (
     "save-usa", "load-save-eu", "translation", "lockon-ptbr", "lockon-eu-es", "pause-bars", "status-names-es",
     "subtitles", "dullahan-eu",
     "title-combo",  # 1.15: Back + Start back to the title in the same game, then Continue and Load (the core case)
+    "download-core",  # 1.15.1 (issue 38): a download cut once continued, a 404 said, a close during a stall not waited
     "install-usa", "install-eu", "update", "launcher", "discs")
 
 
@@ -1245,6 +1249,13 @@ def tests():
         # the launcher's own update: the newest release on GitHub downloaded and put in place over an install marked
         # older, the player's files left alone
         {"name": "update", "cmd": [str(HERE / "update_test.py"), pkgs], "needs": ["package"]},
+        # 1.15.1 (issue 38): the launcher's own downloads against the test's server on 127.0.0.1 (cut, reset, statuses,
+        # a redirect, no Range, no connection, a read-only folder, a full disk; Windows' tar; the note in each
+        # language; the window closed mid-download), the package's launcher, else the build's; download-core its
+        # few core cases, in the release tier
+        {"name": "download", "cmd": [str(HERE / "download_test.py"), str(pkg or dev_build())], "needs": []},
+        {"name": "download-core", "cmd": [str(HERE / "download_test.py"), str(pkg or dev_build()), "--only",
+                                          "cut-once,reset-once,404,window-close"], "needs": []},
         {"name": "launcher", "cmd": [str(HERE / "launcher_test.py"), pkgs, str(d.get("usa", "")), str(d.get("eu", ""))]
          + (["--other", str(d["other"])] if "other" in d else []),
          "quick": True, "needs": ["package", "usa", "eu"]},
