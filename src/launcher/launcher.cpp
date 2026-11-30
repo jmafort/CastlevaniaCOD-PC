@@ -1988,16 +1988,17 @@ Failed Download(const std::wstring& url, const fs::path& to, std::atomic<float>&
                 cut = ERROR_INTERNET_CONNECTION_ABORTED;
                 break;
             }
+            // a minute from the last kTrickleBytes that came (as on Linux), not by fixed minutes: a trickle that
+            // begins mid-minute is seen a minute after it began, not two
             auto now = std::chrono::steady_clock::now();
-            if (now - window >= std::chrono::seconds(kTrickleSeconds)) {
-                if (window_bytes < kTrickleBytes) {
-                    Trace("     a trickle: " + std::to_string(window_bytes) + " bytes in " +
-                          std::to_string(kTrickleSeconds) + " s");
-                    cut = ERROR_INTERNET_TIMEOUT;
-                    break;
-                }
+            if (window_bytes >= kTrickleBytes) {
                 window = now;
                 window_bytes = 0;
+            } else if (now - window >= std::chrono::seconds(kTrickleSeconds)) {
+                Trace("     a trickle: " + std::to_string(window_bytes) + " bytes in " + std::to_string(kTrickleSeconds) +
+                      " s");
+                cut = ERROR_INTERNET_TIMEOUT;
+                break;
             }
         }
         close(cancel.request, h);

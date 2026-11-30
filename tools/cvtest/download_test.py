@@ -301,7 +301,7 @@ def download_cases(run, only):
     if want("trickle-once"):
         # 4 bytes every half second after 80%: no receive timeout ends it; the launcher's own minute does
         def in_time(r, reqs, errors, warnings):
-            if r["seconds"] > 150:
+            if r["seconds"] > 100:  # the launcher's minute from where the trickle began, then the rest
                 errors.append(f"it took {r['seconds']} s")
         results.append(fetch_case(run, "trickle-once", "trickleonce", "none", checks=both(continued(81), in_time)))
     if want("connect-silent"):
