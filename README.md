@@ -134,13 +134,18 @@ On top of Pazzi7054's port:
   release a folder holds is `version.txt` beside the launcher, which `release.bat` and `tools/linux/release.sh` write
   into the packages; a build folder without one is never offered an update. On Linux the launcher downloads with
   `curl` (or `wget`) and unpacks with `tar`, as desktop Linux has them. Its downloads (an update, AMD's and NVIDIA's
-  files) go straight to the game's folder through the system's proxy settings; one cut short, stalled or trickling is
-  tried again a few times and continued where it stopped (through GitHub's redirect to its file host too) when the
-  server still has the same file, else downloaded again from the start. Each file is checked against its SHA-256
-  before it takes its name, so a file the game loads is always one that passed, and one already there stays when a
-  new download does not. One that fails says which step and why, until your next click: no connection, the server's
-  answer, the connection cut, a full disk or a folder it cannot write, the unpacking or copy after it, or (an
-  update) its package or putting its files in place.
+  files) go straight to the game's folder through the system's proxy settings, and stay on https on every hop of the
+  way (an http address on it is never asked); one cut short, stalled or trickling is tried again a few times and
+  continued where it stopped (through GitHub's redirect to its file host too) when the server still has the same
+  file, else downloaded again from the start. Each file but AMD's licence text is checked against its SHA-256 before
+  it takes its name, so a file the game loads is always one that passed, and one already there stays when a new
+  download does not. One launcher window at a time downloads or updates a game folder: a second one says another
+  window is busy with it. An update that cannot put all its files in place puts back every file it moved and removes
+  what it added, so the folder is as before. One that fails says which step and why, until your next click: no
+  connection, the server's answer, the connection cut, a full disk or a folder it cannot write, the unpacking or copy
+  after it, or (an update) its package or putting its files in place. If an update were ever stopped in the instant
+  between the old launcher leaving its place and the new one taking it, the launcher from before is in
+  `update\previous`: copy it back beside the game.
 - **Program icon** - the game's crest, made from your copy when you build.
 - **Newer recompiler** - Xbox XBE Recomp moved up to its commit `91146ff`, this fork's changes kept as a patch.
 - **Requirements written out** - what a PC needs to play, down to which graphics can run it.

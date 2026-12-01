@@ -25,27 +25,40 @@ none:
                 date change too); changesize the same with one of another size
   wrongrange    the first Range request answered 206 from another byte than asked (1000 before it)
   htmlcontinue  every Range request answered 200 with a small HTML page (a captive portal, a proxy's notice)
-Every answer of a file has its ETag and Last-Modified; If-Range that does not match them is answered with the whole
-(new) file, as HTTP says. The vendors' own paths (the launcher's CV_DOWNLOAD_FROM: /<their path>/<name>) take the
-options set for that name (options_for), none by default. /repos/<owner>/<repo>/releases answers releases_json (the
-update tests' GitHub). Each request is logged (path, port, Host, Range, If-Range, what it answered and sent).
+  noetag, nodate, nolength  the answers without their ETag, their Last-Modified, or their Content-Length (the body then
+                ends with the connection), one at a time or together
+  etagvanish    a 206 without the ETag the first answer had
+  rangestar     a 206 whose Content-Range gives no whole size ("bytes <first>-<last>/*")
+  slow<K>       sent at K KiB a second
+  redirecthttp  a 302 to the same path without it on the plain (http) server: from the https server, an insecure hop
+Every answer of a file has its ETag and Last-Modified (unless left out); If-Range that does not match them is answered
+with the whole (new) file, as HTTP says. The vendors' own paths (the launcher's CV_DOWNLOAD_FROM: /<their path>/<name>)
+take the options set for that name (options_for), none by default. /repos/<owner>/<repo>/releases answers
+releases_json (the update tests' GitHub), or as releases_mode says: "redirecthttp" (a 302 to the plain server's same
+path), "hang" (nothing, until the client goes: a server that never answers). Each request is logged (path, port,
+Host, Range, If-Range, what it answered and sent).
+With tls=(cert, key) a third server speaks https on 127.0.0.1 (tls_base), with that certificate, for the tests of
+an https download (Linux: curl and wget told to trust it by CURL_CA_BUNDLE and a WGETRC, nothing of the PC's).
 """
 import hashlib
 import re
 import socket
+import ssl
 import struct
 import threading
+import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 HTML = b"<html><body><h1>Sign in to the network</h1><p>A made-up captive portal's page.</p></body></html>\n"
 
 
 class Server:
-    def __init__(self, files):
+    def __init__(self, files, tls=None):
         self.files = dict(files)  # name -> bytes
         self.changed = {}  # name -> the other bytes "change" serves (made from the file when not given)
         self.options_for = {}  # name -> options, for the vendors' paths
         self.releases_json = b"[]"
+        self.releases_mode = ""
         self.log = []
         self.seen = {}  # path -> requests so far
         self.lock = threading.Lock()
@@ -75,6 +88,17 @@ class Server:
         self.other_port = self.servers[1].server_address[1]
         self.base = f"http://127.0.0.1:{self.port}"
         self.other_base = f"http://localhost:{self.other_port}"
+        self.tls_port, self.tls_base = None, None
+        if tls:
+            httpd = Quiet(("127.0.0.1", 0), Handler)
+            httpd.daemon_threads = True
+            ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+            ctx.load_cert_chain(*tls)
+            httpd.socket = ctx.wrap_socket(httpd.socket, server_side=True)
+            threading.Thread(target=httpd.serve_forever, daemon=True).start()
+            self.servers.append(httpd)
+            self.tls_port = httpd.server_address[1]
+            self.tls_base = f"https://127.0.0.1:{self.tls_port}"
 
     def url(self, options, name):
         return f"{self.base}/{options or '-'}/{name}"
@@ -127,6 +151,27 @@ class Server:
             entry["sent"] = len(body)
 
         if re.fullmatch(r"/repos/[^/]+/[^/]+/releases", path):
+            if self.releases_mode == "redirecthttp" and port != self.port:
+                return answer(302, b"", [("Location", f"{self.base}{h.path}")])
+            if self.releases_mode == "hang":
+                # nothing at all until the client goes (a server that never answers)
+                entry["status"] = -1
+                while not self.stop.wait(0.2):
+                    try:
+                        h.connection.setblocking(False)
+                        if h.connection.recv(1, socket.MSG_PEEK) == b"":
+                            break
+                    except BlockingIOError:
+                        pass
+                    except (OSError, ValueError):
+                        break
+                    finally:
+                        try:
+                            h.connection.setblocking(True)
+                        except OSError:
+                            pass
+                h.close_connection = True
+                return
             return answer(200, self.releases_json, [("Content-Type", "application/json")])
         # the vendors' paths (CV_DOWNLOAD_FROM): /<their path>, a file by its last part's name, options "-"
         if len(parts) >= 2 and parts[-1] in self.files and (len(parts) > 2 or parts[0] not in self.files):
@@ -141,10 +186,11 @@ class Server:
             m = re.fullmatch(r"status(\d+)(once)?", o)
             if m and (first or not m.group(2)):
                 return answer(int(m.group(1)), b"made-up error page\n", [("Content-Type", "text/plain")])
-        for o, to in (("redirect", None), ("redirecthost", self.other_base)):
+        for o, to in (("redirect", None), ("redirecthost", self.other_base), ("redirecthttp", self.base)):
             if o in opts:
                 rest = ",".join(x for x in opts if x != o) or "-"
-                return answer(302, b"", [("Location", f"{to or ''}/{rest}/{name}")])
+                query = h.path[len(path):]  # kept, as a signed address's
+                return answer(302, b"", [("Location", f"{to or ''}/{rest}/{name}{query}")])
         if name not in self.files:
             return answer(404, b"no such file\n")
         rng = h.headers.get("Range")
@@ -180,18 +226,26 @@ class Server:
                 start = max(0, start - 1000)
             entry["status"] = 206
             h.send_response(206)
-            h.send_header("Content-Range", f"bytes {start}-{size - 1}/{size}")
+            h.send_header("Content-Range", f"bytes {start}-{size - 1}/{'*' if 'rangestar' in opts else size}")
         else:
             entry["status"] = 200
             h.send_response(200)
             if "norange" not in opts:
                 h.send_header("Accept-Ranges", "bytes")
         h.send_header("Content-Type", "application/octet-stream")
-        h.send_header("ETag", etag)
-        h.send_header("Last-Modified", modified)
-        h.send_header("Content-Length", str(size - start))
+        if "noetag" not in opts and not ("etagvanish" in opts and entry["status"] == 206):
+            h.send_header("ETag", etag)
+        if "nodate" not in opts:
+            h.send_header("Last-Modified", modified)
+        if "nolength" in opts:
+            h.send_header("Connection", "close")  # the body ends with the connection
+            h.close_connection = True
+        else:
+            h.send_header("Content-Length", str(size - start))
         h.end_headers()
         pos = start
+        rate = next((int(o[4:]) << 10 for o in opts if re.fullmatch(r"slow\d+", o)), 0)
+        began = time.time()
 
         def hold(step=None):
             """nothing more (or, step, a few bytes every half second) until the client goes"""
@@ -223,6 +277,11 @@ class Server:
         try:
             while pos < size:
                 end = min(size, pos + 65536)
+                if rate:
+                    end = min(end, pos + 8192)
+                    ahead = (pos - start) / rate - (time.time() - began)
+                    if ahead > 0 and self.stop.wait(ahead):
+                        break
                 if cut_at is not None and pos >= cut_at:
                     break
                 if cut_at is not None:

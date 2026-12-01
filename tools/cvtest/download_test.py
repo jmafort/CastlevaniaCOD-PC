@@ -25,7 +25,14 @@ alone, its outcome in update/fetch.txt: the failure's name and number and the pl
   - the window: Download from NVIDIA (frame_generation 2; Linux: antialiasing 2, on an NVIDIA RTX card) asked of the server (CV_DOWNLOAD_FROM): cut once, it
     completes and the pin still turns the made-up file away (the note says so); a 404 says so; closed while the
     download stalls, the launcher is gone within seconds and leaves no part behind (through 1.15.0 its close waited
-    for the download's end)
+    for the download's end); window-busy: a second launcher on the install, while the first (--download-framegen)
+    downloads, says another window is busy and asks nothing, and goes ahead once the first is killed
+  - round 3 (the second review): no-etag, no-date (continued by the validator left), no-validator, no-length,
+    etag-vanish, range-star (started over whole: nothing to tell the rest is the same file's); trace (hosts, statuses,
+    offsets, no query string, no header line, nothing left beside the file); Linux with wget alone: redirect-host-cut,
+    no-validator, connect-silent, restart-slow (a continue answered whole, rewritten from 0 for over a minute: not a
+    trickle), disk-full-200 (the disk full while that whole answer is written: "disk-full"); Linux tls-plain, tls-cut,
+    tls-to-http with curl and with wget alone (an https download https on every hop: the http address asked nothing)
 The report is in out/test/download-<time>; the install is deleted after a run that passed, unless --keep.
 """
 import os
@@ -65,20 +72,28 @@ ENGLISH = {
     "package": "The update's package is incomplete: nothing was changed.",
     "place": "The update could not place its files (error {}): nothing changed.",
     "restart": "Updated, but the new launcher did not start (error {}): open it again.",
+    "busy": "Another launcher window is busy with this: wait for it to finish.",
+    "refused": "The download was refused: its address is not allowed.",
+    "no-start": "curl or wget, which download it, could not be started (error {}).",
+    "rollback": ("The update stopped halfway (error {}): your old files are in update/previous." if LINUX
+                 else "The update stopped halfway (error {}): your old files are in update\\previous."),
 }
 # the sidebar's note: every failure (status twice: a 503 says "try again later", a 404 does not)
 NOTE_KINDS = (("connect", 12345), ("status", 503), ("status", 404), ("cut", 12345), ("disk-full", 112),
               ("folder", 12345), ("digest", 12345), ("no-tar", 2), ("unpack", 12345), ("copy", 12345),
-              ("no-tool", 127), ("package", 12345), ("place", 12345), ("restart", 12345))
-# the update row: the update's own steps' failures (the download's, the unpacking's, the package's, putting it in place)
-CARD_KINDS = tuple((k, n) for k, n in NOTE_KINDS if k not in ("copy", "restart") and (LINUX or k != "no-tool"))
+              ("no-tool", 127), ("package", 12345), ("place", 12345), ("restart", 12345), ("busy", 0),
+              ("refused", 12345), ("no-start", 13), ("rollback", 12345))
+# the update row: the update's own steps' failures (the download's, the unpacking's, the package's, putting it in place,
+# another launcher busy with it)
+CARD_KINDS = tuple((k, n) for k, n in NOTE_KINDS
+                   if k not in ("copy", "restart") and (LINUX or k not in ("no-tool", "no-start")))
 
 
 def sentence(kind, number, lang):
     """a failure's sentence in a language, as src/common/words.h has it, with its number"""
     english = ENGLISH["status-passing" if kind == "status" and (number >= 500 or number in (408, 429)) else kind]
     text = (cvtest.REPO / "src" / "common" / "words.h").read_text(encoding="utf-8")
-    at = text.find('{{"' + english.replace('"', '\\"') + '"')
+    at = text.find('{{"' + english.replace("\\", "\\\\").replace('"', '\\"') + '"')
     if at < 0:
         return f"<{english} not in words.h>"
     block = text[at:text.find("}}", at)]
@@ -304,6 +319,67 @@ def download_cases(run, only):
             if r["seconds"] > 100:  # the launcher's minute from where the trickle began, then the rest
                 errors.append(f"it took {r['seconds']} s")
         results.append(fetch_case(run, "trickle-once", "trickleonce", "none", checks=both(continued(81), in_time)))
+    # S2 of the second review: a continue only with a size and a validator to ask If-Range with, and only a 206 that is
+    # the rest of the same file, the fixture leaving out the ETag, the date or the length one at a time
+    if want("no-etag"):
+        # the date alone: continued, asked If-Range with the date
+        def by_date(r, reqs, errors, warnings):
+            if not any(q["range"] and q["ifrange"] and "GMT" in q["ifrange"] and q["status"] == 206 for q in reqs[1:]):
+                errors.append(f"not continued with If-Range: <date> ({[(q['range'], q['ifrange'], q['status']) for q in reqs]})")
+        results.append(fetch_case(run, "no-etag", "cutonce80,noetag", "none", checks=by_date))
+    if want("no-date"):
+        def by_etag(r, reqs, errors, warnings):
+            if not any(q["range"] and (q["ifrange"] or "").startswith('"') and q["status"] == 206 for q in reqs[1:]):
+                errors.append(f"not continued with If-Range: <ETag> ({[(q['range'], q['ifrange'], q['status']) for q in reqs]})")
+        results.append(fetch_case(run, "no-date", "cutonce80,nodate", "none", checks=by_etag))
+
+    def started_over(r, reqs, errors, warnings):
+        """after the cut the file asked again whole (no Range, or a 206 not taken followed by a whole request), never
+        a continue taken on trust"""
+        later = reqs[1:]
+        whole = [q for q in later if not q["range"] and q["status"] == 200]
+        taken = [q for q in later if q["range"] and q["status"] == 206]
+        if not whole or (taken and later.index(taken[-1]) > later.index(whole[-1])):
+            errors.append(f"continued without what makes it the same file ({[(q['range'], q['ifrange'], q['status']) for q in reqs]})")
+
+    if want("no-validator"):
+        # neither ETag nor date: nothing to ask If-Range with, so not continued (through 1.15.1's first build it was)
+        results.append(fetch_case(run, "no-validator", "cutonce80,noetag,nodate", "none", checks=started_over))
+    if want("no-length"):
+        # no length said (the body ends with the connection), reset at 80%: no size to check a continue by
+        results.append(fetch_case(run, "no-length", "resetonce80,nolength", "none", checks=started_over))
+    if want("etag-vanish"):
+        # the 206 without the first answer's ETag: not taken as the same file
+        results.append(fetch_case(run, "etag-vanish", "cutonce80,etagvanish", "none", checks=started_over))
+    if want("range-star"):
+        # a 206 whose Content-Range gives no whole size: not taken
+        results.append(fetch_case(run, "range-star", "cutonce80,rangestar", "none", checks=started_over))
+    if want("trace"):
+        # CV_DOWNLOAD_TRACE (S3): hosts, statuses, offsets and validators' presence; no query string (a signed address's
+        # signature), no header line copied; on Linux nothing of the tools' raw output left beside the file
+        folder = run.work / "trace"
+        trace = run.pkg / "update" / "download-trace.txt"
+        trace.unlink(missing_ok=True)
+
+        def clean(r, reqs, errors, warnings):
+            text = trace.read_text(encoding="utf-8", errors="replace") if trace.exists() else ""
+            if not text:
+                errors.append("no trace written")
+            for bad in ("SECRET38", "sig=", "Location:", "Content-Type", "Server:"):
+                if bad in text:
+                    errors.append(f"the trace has {bad!r}: {text[:300]!r}")
+            if re.search(r"^\s*[<>] ", text, re.M):
+                errors.append(f"the trace copies a tool's header lines: {text[:300]!r}")
+            if "from " not in text or "206" not in text:
+                errors.append(f"the trace does not say the continue's offset and 206: {text[-400:]!r}")
+            left = sorted(p.name for p in folder.iterdir() if p.name != "made-up.bin")
+            if left:
+                errors.append(f"left beside the file: {left}")
+            warnings.append(f"trace: {len(text)} bytes")
+        results.append(fetch_case(run, "trace", "redirect,cutonce80", "none", folder=folder, checks=clean,
+                                  url=run.server.url("redirect,cutonce80", "made-up.bin") + "?sig=SECRET38",
+                                  more_env={"CV_DOWNLOAD_TRACE": "1"}))
+        trace.unlink(missing_ok=True)
     if want("connect-silent"):
         # an address whose packets go nowhere (TEST-NET-1, RFC 5737), as a firewall that drops them in silence: the
         # sentence within a minute, not after five tries of 30 s
@@ -359,9 +435,87 @@ def download_cases(run, only):
             for name, options, w, checks in (("cut-once", "cutonce80", "none", continued(80)),
                                              ("cut-always", "cut80", "cut", None),
                                              ("404", "status404", "status", number_is(404)),
-                                             ("no-range", "norange,cutonce80", "none", None)):
+                                             ("no-range", "norange,cutonce80", "none", None),
+                                             ("redirect-host-cut", "redirecthost,cutonce80", "none", range_reached(True)),
+                                             ("no-validator", "cutonce80,noetag,nodate", "none", started_over)):
                 if want(name):
                     results.append(fetch_case(run, name, options, w, more_env=env, tool="wget", checks=checks))
+            if want("connect-silent"):
+                # S6: wget's connection given 20 s of its own, two tries: said within a minute
+                def soon_wget(r, reqs, errors, warnings):
+                    if r["seconds"] > 60:
+                        errors.append(f"it took {r['seconds']} s before it said so")
+                results.append(fetch_case(run, "connect-silent", "-", "connect", more_env=env, tool="wget",
+                                          url="http://192.0.2.1:9/-/made-up.bin", checks=soon_wget))
+            if want("restart-slow"):
+                # S1: a continue answered with the whole file (no Range) at 20 KiB/s: wget writes it from 0 again, and
+                # the part stays under where it was for over a minute while the file comes steadily: not a trickle
+                # (through 1.15.1's first build the launcher's minute ended it, counted from the old size)
+                small = run.server.files["small.bin"]
+
+                def not_ended(r, reqs, errors, warnings):
+                    if any(q["cut"] for q in reqs[1:]):
+                        errors.append(f"the restart from 0 was ended as a trickle ({[(q['range'], q['status'], q['sent'], q['cut']) for q in reqs]})")
+                folder = run.work / "restart-slow-wget"
+                folder.mkdir(exist_ok=True)
+                to = folder / "made-up.bin"
+                to.unlink(missing_ok=True)
+                run.server.clear()
+                r = run.fetch(run.server.url("norange,cutonce80,slow20", "small.bin"), to, more_env=env, timeout=400)
+                errors, warnings = [], []
+                if r["kind"] != "none" or not to.exists() or to.read_bytes() != small:
+                    errors.append(f"none wanted, the file whole: {said(r)}")
+                not_ended(r, run.server.requests("small.bin"), errors, warnings)
+                seen = "; ".join(f"{q['range'] or 'whole'}->{q['status']} {q['sent']}{' cut' if q['cut'] else ''}"
+                                 for q in run.server.requests("small.bin"))
+                print(f"  {'ok  ' if not errors else 'FAIL'} restart-slow (wget): {said(r)}; server: {seen}", flush=True)
+                results.append(result("restart-slow (wget): a continue answered whole at 20 KiB/s, rewritten from 0 "
+                                      "for over a minute, is not ended as a trickle", errors, [said(r), seen]))
+            if want("disk-full-200"):
+                # S1: a continue answered with the whole file, the disk full while wget writes it: "disk-full", not a
+                # cut tried again (through 1.15.1's first build the 200's branch came before the write error's)
+                folder = run.work / "disk-full-200"
+                folder.mkdir(exist_ok=True)
+                # (unshare, sh and mount by their whole paths: the launcher's PATH has wget alone)
+                unshare = shutil.which("unshare", path="/usr/bin:/bin") or "unshare"
+                mount = shutil.which("mount", path="/usr/bin:/bin") or "mount"
+                results.append(fetch_case(run, "disk-full-200", "norange,cutonce10", "disk-full", folder=folder,
+                                          tool="wget", more_env=env, prefix=(
+                    unshare, "-rm", "/bin/sh", "-c", f"{mount} -t tmpfs -o size=2m tmpfs '{folder}' && exec \"$0\" \"$@\"")))
+    if LINUX and (not only or only & {"tls-plain", "tls-cut", "tls-to-http"}):
+        if getattr(run, "tls_cert", None):
+            results += tls_cases(run, only)
+        else:
+            results.append(result("tls: the https cases", ["no certificate could be made (openssl)"]))
+    return results
+
+
+def tls_cases(run, only):
+    """Linux: an https download is https on every hop (item 2 of the second review), against the test's own https
+    server (its certificate trusted by curl and wget through CURL_CA_BUNDLE and a WGETRC of the test's, nothing of the
+    PC's): whole, continued after a relative redirect, and a redirect to an http address refused with that address
+    asked NOTHING (the plain server counts), with curl and with wget alone (through 1.15.1's first build wget followed
+    the redirect, and the launcher refused it after the fact)"""
+    results = []
+    bin_dir = run.work / "wget-only"
+    env = {"CURL_CA_BUNDLE": str(run.tls_cert), "WGETRC": str(run.wgetrc)}
+    for tool, more in (("", {}), ("wget", {"PATH": str(bin_dir)})):
+        for name, options, want_kind, checks in (
+                ("tls-plain", "-", "none", None),
+                ("tls-cut", "redirect,cutonce80", "none", continued(80)),
+                ("tls-to-http", "redirecthttp", "refused", None)):
+            if only and name not in only:
+                continue
+
+            def plain_untouched(r, reqs, errors, warnings, name=name):
+                plain = [q for q in run.server.requests() if q["port"] == run.server.port]
+                if plain:
+                    errors.append(f"the http address was asked: {[(q['path'], q['range']) for q in plain]}")
+                if name != "tls-to-http" and not any(q["port"] == run.server.tls_port for q in run.server.requests()):
+                    errors.append("the https server was not asked")
+            both_checks = both(plain_untouched, checks) if checks else plain_untouched
+            results.append(fetch_case(run, name, options, want_kind, more_env=dict(env, **more), tool=tool,
+                                      url=f"{run.server.tls_base}/{options}/made-up.bin", checks=both_checks))
     return results
 
 
@@ -543,8 +697,9 @@ def framegen_cases(run, only):
                 subprocess.run(["pkill", "-f", "--", run.server.base], capture_output=True)
         if not target.exists() or target.read_bytes() != good:
             errors.append(f"the file that was there is gone or changed ({target.stat().st_size if target.exists() else 'gone'})")
-        unchecked = [n for n in files_near() if n not in (target.name, target.name + ".part", target.name + ".headers",
-                                                              target.name + ".trace")]
+        # nothing but the file and (a kill) its part: no tool's headers or trace beside it (round 3: they never touch
+        # the disk)
+        unchecked = [n for n in files_near() if n not in (target.name, target.name + ".part")]
         if unchecked or (options == "-" and target.name + ".part" in files_near()):
             errors.append(f"left beside it: {files_near()}")
         if not run.server.requests(name):
@@ -583,7 +738,7 @@ def window_cases(run, only):
     for label, options, words, more in (
             ("window-cut", "cutonce80", "The download is not the expected file", {}),
             ("window-404", "status404", "the server answered 404.", {}),
-            ("window-bypass", "-", "The download could not connect", {"CV_DOWNLOAD_FROM": bypass})):
+            ("window-bypass", "-", "The download was refused", {"CV_DOWNLOAD_FROM": bypass})):
         if only and label not in only:
             continue
         run.server.clear()
@@ -619,6 +774,61 @@ def window_cases(run, only):
         print(f"  {'ok  ' if not errors else 'FAIL'} {label}: {detail or 'nothing asked'}", flush=True)
         results.append(result(f"{label}: Download from NVIDIA, {options}{' ' + str(more) if more else ''}: \"{words}\"",
                               errors, warnings + [detail]))
+
+    if not only or "window-busy" in only:
+        # item 4 of the second review: two launchers on one install. The first (--download-framegen, its download
+        # stalled) holds the install; the second's Download from NVIDIA says another window is busy with it and asks
+        # nothing; once the first is killed (no lock is left behind by a kill) the second's Download goes ahead
+        run.server.clear()
+        run.server.options_for[VENDOR] = "stall"
+        errors, notes = [], []
+        kind = "2"
+        first = subprocess.Popen([str(run.launcher), "--download-framegen", kind], cwd=run.pkg,
+                                 env=dict(run.env, **env), stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        la = None
+        try:
+            if not launcher_test.wait(lambda: any(q["sent"] >= 65536 for q in run.server.requests(VENDOR)), 60):
+                errors.append("the first launcher's download never reached the server")
+            else:
+                asked = len(run.server.requests(VENDOR))
+                la = launcher_test.Launcher(run.pkg, run.env, run.out, args=("--page", "graphics"), more_env=env)
+                busy = sentence("busy", 0, "en")
+                if not la.click(button):
+                    errors.append(f"no {button} button in the second launcher")
+                elif not note_says(la, busy, 15):
+                    errors.append(f"the second launcher's note never said \"{busy}\" ({la.read().get('texts', [])})")
+                else:
+                    notes.append("the second refused: busy")
+                time.sleep(1)
+                if len(run.server.requests(VENDOR)) != asked:
+                    errors.append("the second launcher asked the server while the first held the install")
+                if first.poll() is not None:
+                    errors.append(f"the first launcher ended (exit {first.returncode}) while it should still download")
+                first.kill()  # a crash: the system lets its lock go
+                first.wait(timeout=10)
+                if LINUX:  # the tool it ran, left behind by the kill
+                    subprocess.run(["pkill", "-f", "--", run.server.base], capture_output=True)
+                time.sleep(1)
+                if la is not None and la.click(button):
+                    if launcher_test.wait(lambda: len(run.server.requests(VENDOR)) > asked, 20):
+                        notes.append("after the first was killed, the second's download went ahead")
+                    else:
+                        errors.append("after the first launcher was killed the second still did not download")
+        finally:
+            if first.poll() is None:
+                first.kill()
+                first.wait(timeout=10)
+            if la is not None:
+                close(la, errors)
+            if LINUX:
+                subprocess.run(["pkill", "-f", "--", run.server.base], capture_output=True)
+        time.sleep(0.5)
+        for p in run.pkg.rglob("*.part"):
+            p.unlink(missing_ok=True)  # the killed launcher's
+        shutil.rmtree(run.pkg / "streamline-download", ignore_errors=True)
+        print(f"  {'ok  ' if not errors else 'FAIL'} window-busy: {'; '.join(notes)}", flush=True)
+        results.append(result("window-busy: a second launcher on the install refused while the first downloads, able "
+                              "once the first is killed", errors, notes))
 
     if not only or "window-close" in only:
         run.server.clear()
@@ -682,9 +892,26 @@ def main():
     root, pkg, env, _ = installed
     launcher_test.set_settings(pkg, launcher_language="en", update_check=False)
     data = random.Random(38).randbytes(SIZE)
+    tls = None
+    if LINUX:
+        # the https server's certificate, made here for 127.0.0.1 and trusted by the launcher's curl and wget alone
+        # (CURL_CA_BUNDLE, a WGETRC: tls_cases)
+        tls_dir = root / "tls"
+        tls_dir.mkdir(exist_ok=True)
+        made = subprocess.run(["openssl", "req", "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "2", "-subj",
+                               "/CN=127.0.0.1", "-addext", "subjectAltName=IP:127.0.0.1", "-keyout",
+                               str(tls_dir / "key.pem"), "-out", str(tls_dir / "cert.pem")], capture_output=True)
+        if made.returncode == 0:
+            tls = (str(tls_dir / "cert.pem"), str(tls_dir / "key.pem"))
+            (tls_dir / "wgetrc").write_text(f"ca_certificate = {tls_dir / 'cert.pem'}\n", encoding="utf-8")
+        else:
+            print(f"no certificate for the https cases: {made.stderr.decode(errors='replace')[-200:]}", flush=True)
     server = download_server.Server({"made-up.bin": data, VENDOR: data, "license.md": data,
-                                     "amd_fidelityfx_loader_dx12.dll": data})
+                                     "amd_fidelityfx_loader_dx12.dll": data,
+                                     "small.bin": random.Random(39).randbytes(2 << 20)}, tls=tls)
     run = Run(pkg, env, out, server, data)
+    if tls:
+        run.tls_cert, run.wgetrc = Path(tls[0]), Path(tls[0]).parent / "wgetrc"
     results = []
     try:
         print("downloads (--fetch):", flush=True)

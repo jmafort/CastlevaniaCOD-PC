@@ -1254,8 +1254,13 @@ def tests():
         # 1.15.1 (issue 38's review): the update where it fails, against a GitHub of the test's own on 127.0.0.1
         # (CV_UPDATE_FROM): its download cut once and every time, a package not as listed, one that does not unpack,
         # one without the game, its files not put in place, the game running, the window closed during the download
-        # and during the unpack: each step's own sentence, the install untouched and able to update after
-        {"name": "update-fail", "cmd": [str(HERE / "update_fail_test.py"), pkgs], "needs": ["package"]},
+        # and during the unpack: each step's own sentence, the install untouched and able to update after. Round 3:
+        # CV_UPDATE_FROM is the test launcher's alone (the build's CastlevaniaLauncherTest, put in the test's install;
+        # the package's own launcher asks the server nothing), the placement taken back byte for byte, two launchers,
+        # the lookup's close, https on every hop (Linux)
+        {"name": "update-fail", "cmd": [str(HERE / "update_fail_test.py"), pkgs, "--launcher",
+                                        str(dev_build() / ("CastlevaniaLauncherTest" + ("" if LINUX else ".exe")))],
+         "needs": ["package"]},
         # 1.15.1 (issue 38): the launcher's own downloads against the test's server on 127.0.0.1 (cut, reset, statuses,
         # a redirect, to another host too, no Range, a file changed between two requests, a trickle, no connection, a
         # read-only folder, a full disk; Windows' tar; the vendors' files placed only once checked; the note and the

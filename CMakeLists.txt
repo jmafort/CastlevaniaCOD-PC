@@ -97,7 +97,11 @@ endforeach()
 if(WIN32)
 # the launcher beside them: game files check, settings, play; no game code, the releases' xbe SHA-1s, the SDK's disc
 # image reader for the xbe on an .iso
-add_executable(CastlevaniaLauncher WIN32
+# CastlevaniaLauncherTest, beside it: the same launcher built for the tests alone (CV_LAUNCHER_TEST: CV_UPDATE_FROM
+# names the release list's server, tools/cvtest/update_fail_test.py). release.bat and tools/linux/release.sh build and
+# pack CastlevaniaLauncher by name, never this one
+foreach(launcher CastlevaniaLauncher CastlevaniaLauncherTest)
+add_executable(${launcher} WIN32
     src/launcher/launcher.cpp
     ${CMAKE_CURRENT_BINARY_DIR}/releases.cpp
     ${XBE_SDK_DIR}/runtime/kernel/disc.cpp
@@ -107,22 +111,26 @@ add_executable(CastlevaniaLauncher WIN32
     ${imgui_SOURCE_DIR}/imgui_widgets.cpp
     ${imgui_SOURCE_DIR}/backends/imgui_impl_win32.cpp
     ${imgui_SOURCE_DIR}/backends/imgui_impl_dx11.cpp)
-target_include_directories(CastlevaniaLauncher PRIVATE ${XBE_SDK_DIR}/runtime)
-target_include_directories(CastlevaniaLauncher SYSTEM PRIVATE ${imgui_SOURCE_DIR})
-target_compile_definitions(CastlevaniaLauncher PRIVATE UNICODE _UNICODE _CRT_SECURE_NO_WARNINGS)
-target_compile_options(CastlevaniaLauncher PRIVATE -Wno-nontrivial-memcall)  # Dear ImGui's own sources
+target_include_directories(${launcher} PRIVATE ${XBE_SDK_DIR}/runtime)
+target_include_directories(${launcher} SYSTEM PRIVATE ${imgui_SOURCE_DIR})
+target_compile_definitions(${launcher} PRIVATE UNICODE _UNICODE _CRT_SECURE_NO_WARNINGS)
+target_compile_options(${launcher} PRIVATE -Wno-nontrivial-memcall)  # Dear ImGui's own sources
 # words.h checks every row of its phrases while compiling: more steps than clang allows by default
-target_compile_options(CastlevaniaLauncher PRIVATE -fconstexpr-steps=8388608)
-target_link_libraries(CastlevaniaLauncher PRIVATE tomlplusplus::tomlplusplus d3d11 d3d12 dxgi d3dcompiler bcrypt comdlg32 dwmapi shell32 urlmon
+target_compile_options(${launcher} PRIVATE -fconstexpr-steps=8388608)
+target_link_libraries(${launcher} PRIVATE tomlplusplus::tomlplusplus d3d11 d3d12 dxgi d3dcompiler bcrypt comdlg32 dwmapi shell32 urlmon
                       wininet ole32 windowscodecs)
-target_link_options(CastlevaniaLauncher PRIVATE -fuse-ld=lld)
+target_link_options(${launcher} PRIVATE -fuse-ld=lld)
+endforeach()
+target_compile_definitions(CastlevaniaLauncherTest PRIVATE CV_LAUNCHER_TEST)
 foreach(exe ${CV_RELEASES})
     add_dependencies(${exe} CastlevaniaLauncher)
 endforeach()
 else()
 # Linux: SDL's window drawn with OpenGL 3, the SDK's Linux layer for its input, pictures and the Win32 names it uses,
 # vkd3d to tell which graphics run the game
-add_executable(CastlevaniaLauncher
+# CastlevaniaLauncherTest beside it, for the tests alone, as on Windows (never built or packed by release.sh)
+foreach(launcher CastlevaniaLauncher CastlevaniaLauncherTest)
+add_executable(${launcher}
     src/launcher/launcher.cpp
     ${CMAKE_CURRENT_BINARY_DIR}/releases.cpp
     ${XBE_SDK_DIR}/runtime/kernel/disc.cpp
@@ -135,20 +143,22 @@ add_executable(CastlevaniaLauncher
     ${imgui_SOURCE_DIR}/imgui_tables.cpp
     ${imgui_SOURCE_DIR}/imgui_widgets.cpp
     ${imgui_SOURCE_DIR}/backends/imgui_impl_opengl3.cpp)
-target_include_directories(CastlevaniaLauncher PRIVATE ${XBE_SDK_DIR}/runtime ${XBE_SDK_DIR}/runtime/linux
+target_include_directories(${launcher} PRIVATE ${XBE_SDK_DIR}/runtime ${XBE_SDK_DIR}/runtime/linux
                            ${sdl3_SOURCE_DIR}/include)
-target_include_directories(CastlevaniaLauncher SYSTEM PRIVATE ${imgui_SOURCE_DIR} ${XBE_VKD3D_INCLUDE} ${stb_SOURCE_DIR})
-target_compile_definitions(CastlevaniaLauncher PRIVATE NOMINMAX WIDL_EXPLICIT_AGGREGATE_RETURNS)
+target_include_directories(${launcher} SYSTEM PRIVATE ${imgui_SOURCE_DIR} ${XBE_VKD3D_INCLUDE} ${stb_SOURCE_DIR})
+target_compile_definitions(${launcher} PRIVATE NOMINMAX WIDL_EXPLICIT_AGGREGATE_RETURNS)
 # the game has AMD FSR 3 on Vulkan (the SDK's XBE_FSR_VK_DIR): the launcher says so
 if(XBE_FSR_VK_LIBS)
-    target_compile_definitions(CastlevaniaLauncher PRIVATE CV_FSR_VK)
+    target_compile_definitions(${launcher} PRIVATE CV_FSR_VK)
 endif()
-target_compile_options(CastlevaniaLauncher PRIVATE -Wno-nontrivial-memcall -fconstexpr-steps=8388608)
-target_link_libraries(CastlevaniaLauncher PRIVATE tomlplusplus::tomlplusplus SDL3::SDL3-static ${XBE_VKD3D_LIB}
+target_compile_options(${launcher} PRIVATE -Wno-nontrivial-memcall -fconstexpr-steps=8388608)
+target_link_libraries(${launcher} PRIVATE tomlplusplus::tomlplusplus SDL3::SDL3-static ${XBE_VKD3D_LIB}
                       Vulkan::Vulkan dl pthread)
-set_target_properties(CastlevaniaLauncher PROPERTIES BUILD_RPATH "\$ORIGIN/lib;${XBE_VKD3D_LIB_DIR}"
+set_target_properties(${launcher} PROPERTIES BUILD_RPATH "\$ORIGIN/lib;${XBE_VKD3D_LIB_DIR}"
                       INSTALL_RPATH "\$ORIGIN/lib")
-target_link_options(CastlevaniaLauncher PRIVATE -fuse-ld=lld)
+target_link_options(${launcher} PRIVATE -fuse-ld=lld)
+endforeach()
+target_compile_definitions(CastlevaniaLauncherTest PRIVATE CV_LAUNCHER_TEST)
 # the status icons' font, Google's Material Icons (Apache 2.0), into fonts beside the launcher (Windows has Segoe's)
 file(DOWNLOAD
     https://raw.githubusercontent.com/google/material-design-icons/10ecc14790612ca8fd164e3f4ffe9c16fc50d5b7/font/MaterialIcons-Regular.ttf
