@@ -45,11 +45,16 @@ void Scale(uint8_t* base, uint32_t va, float k) {
 
 // A text by its ID (sub_003681B0: the string table's address for it): a translation's in its place (translation.cpp)
 uint32_t TranslatedText(uint8_t* base, uint32_t id, uint32_t original);
+uint32_t DevilChartCondition(const X86Context& ctx, uint8_t* base, uint32_t id);
 
 X86_EXTERN_FUNC(CV_ORIGINAL(CV_TEXT));
 X86_FUNC(CV_HOOK(CV_TEXT)) {
     uint32_t id;
     std::memcpy(&id, base + ctx.esp + 4, 4);
+    if (id == 2865) {
+        id = DevilChartCondition(ctx, base, id);
+        if (id != 2865) std::memcpy(base + ctx.esp + 4, &id, 4);
+    }
     CV_ORIGINAL(CV_TEXT)(ctx, base);
     ctx.eax = TranslatedText(base, id, ctx.eax);
 }

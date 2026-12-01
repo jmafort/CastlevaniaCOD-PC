@@ -1,0 +1,79 @@
+{
+  "name": "devil-chart",
+  "after": "title-continue.json",
+  "save": "user19eu",
+  "settings": {
+    "game_language": 1
+  },
+  "env": {
+    "CV_TEST_DEVIL_CHART_PROGRESS": "1",
+    "CV_CHART_TRACE": "1",
+    "CV_TEXT_TRACE": "1"
+  },
+  "steps": [
+    {
+      "until": "player.active and not loading and not modal and not cutscene and name == 'DJBLOPA'",
+      "timeout": 60
+    },
+    {
+      "press": "0:start,1000:wait",
+      "expect": [
+        "menu"
+      ]
+    },
+    {
+      "press": "0:devil=5/C0/0,0:devil=5/A4/19,2f:wait:3f",
+      "shot": "seed",
+      "expect": [
+        "devil_out.id == 5 and evo.devils[4].kind == 38 and evo.devils[4].a4 == 19"
+      ]
+    },
+    {
+      "press": "0:rt,1100:down,1400:a,2600:wait",
+      "shot": "tree",
+      "expect": [
+        "menu"
+      ]
+    },
+    {
+      "press": "0:a,1100:wait",
+      "shot": "progress",
+      "chart_counts": true,
+      "expect": [
+        "screen.chart_counts == ['19/40', '/200']",
+        "evo.devils[4].abilities[1] == 0 and any('translation: text 1927 from the ' in line for line in runlog)",
+        "any('ability 27 drawn 19/40 at' in line for line in log)",
+        "any('ability 26 drawn /200 at' in line for line in log)"
+      ]
+    },
+    {
+      "press": "0:down,800:wait",
+      "shot": "condition",
+      "expect": [
+        "any('locked ability 26 condition 2779' in line for line in log)",
+        "any(('translation: text 2779 from the ' + ('catalog' if settings.translation == 'PTBR-PS2' else 'table')) in line for line in runlog)",
+        "any('translation: text 2865 from the ' in line and line.endswith('¿¿¿¿????' if settings.game_language == 5 else '???????') for line in runlog)",
+        "evo.devils[4].a4 == 19",
+        "devil_out.record_hex == shots['seed'].state.devil_out.record_hex"
+      ]
+    },
+    {
+      "press": "0:b,800:wait",
+      "shot": "left-rows",
+      "expect": ["devil_out.record_hex == shots['seed'].state.devil_out.record_hex"]
+    },
+    {
+      "press": "0:lt,650:a,1500:wait",
+      "shot": "other-form",
+      "expect": ["menu and devil_out.chart_form != 38", "any('chart: retail ability row' in line for line in log)", "not any(' drawn ' in line and 'devil chart:' in line for line in log)"]
+    },
+    {
+      "press": "0:b,800:wait"
+    },
+    {
+      "press": "0:b,800:wait",
+      "shot": "left-chart",
+      "expect": ["menu", "devil_out.record_hex == shots['seed'].state.devil_out.record_hex"]
+    }
+  ]
+}

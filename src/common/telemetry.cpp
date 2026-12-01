@@ -655,12 +655,33 @@ std::string GameStateJson() {
     if (uint32_t id = 0; Read(cv::kGold - 4, id)) {
         int32_t hearts = -1;
         uint32_t count = 0;
+        std::string chart;
+        static const bool chart_trace = std::getenv("CV_CHART_TRACE") != nullptr;
+        if (chart_trace) {
+            uint32_t form = 0;
+            Read(CV_PICK(0x54DC30, 0x5519B8), form);
+            chart = ",\"chart_form\":" + std::to_string(form) +
+                    ",\"chart_widescreen\":" + (app::Widescreen() ? "true" : "false");
+        }
         if (id && Read(cv::kGold + 4, count) && count <= 60)
             for (uint32_t i = 1; i < count && hearts < 0; i++) {
                 uint32_t at = cv::kAttributes - 4 + i * 0x238, rid = 0;
-                if (Read(at + 8, rid) && rid == id) Read(at + 0x1C, hearts);
+                if (!Read(at + 8, rid) || rid != id) continue;
+                Read(at + 0x1C, hearts);
+                uint8_t record[0x238];
+                if (chart_trace && Read(at, record)) {
+                    int special;
+                    std::memcpy(&special, record + 0x130, sizeof(special));
+                    chart += ",\"special\":" + std::to_string(special) + ",\"record_hex\":\"";
+                    constexpr char hex[] = "0123456789abcdef";
+                    for (auto byte : record) {
+                        chart += hex[byte >> 4];
+                        chart += hex[byte & 15];
+                    }
+                    chart += '"';
+                }
             }
-        out += ",\"devil_out\":{\"id\":" + std::to_string(id) + ",\"hearts\":" + std::to_string(hearts) + "}";
+        out += ",\"devil_out\":{\"id\":" + std::to_string(id) + ",\"hearts\":" + std::to_string(hearts) + chart + "}";
     }
     // the Dullahan's sword glow (game/hooks.cpp): glows drawn in its room, the frame of the latest, the effects made
     // there, those CV_TEST_SKIP_DULLAHAN_GLOW kept from being drawn, and the attacks whose first glow was drawn

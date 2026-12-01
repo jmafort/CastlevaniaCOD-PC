@@ -545,6 +545,52 @@ def write_png(path, w, h, bgra):
                            + chunk(b"IDAT", zlib.compress(rows, 6)) + chunk(b"IEND", b""))
 
 
+# Bright-stroke occupancy in a five-column, seven-row grid, sampled from native chart glyphs.
+CHART_DIGITS = {
+    "/": (0x42231118, 0x42223110), "0": (0x19f9ce56e, 0x3bdbdef6e),
+    "1": (0x7ce6318e6, 0x7cc6318e7, 0x7cc6339ee), "2": (0x7e666637e,), "3": (0x3b38e316e,),
+    "4": (0x719f7b988,), "5": (0x1939dbc3f,), "6": (0x3353dbc4e,),
+    "7": (0x10846237e, 0x18c46313f), "8": (0x3b79f7f6e,), "9": (0x19d8fef6e,),
+}
+
+
+def chart_counts(w, h, bgra):
+    from itertools import groupby
+    if (w, h) != (960, 540):
+        return []
+    def ink(x, y):
+        i = (y * w + x) * 4
+        channels = bgra[i:i+3]
+        return min(channels) > 110 and max(channels) - min(channels) < 85
+
+    lines = []
+    for top, bottom in ((162, 194), (200, 231)):
+        columns = [x for x in range(380, 470) if any(ink(x, y) for y in range(top, bottom))]
+        # Spanish and Portuguese names can extend into this area. The counter ends at the fixed right margin.
+        if not columns or columns[-1] < 463:
+            lines.append("")
+            continue
+        start = next((i for i in range(len(columns)-1, 0, -1) if columns[i] - columns[i-1] > 5), 0)
+        line = ""
+        for _, group in groupby(enumerate(columns[start:]), lambda p: p[1] - p[0]):
+            xs = [x for _, x in group]
+            ys = [y for y in range(top, bottom) if any(ink(x, y) for x in xs)]
+            if len(xs) < 2 or len(ys) < 8:
+                continue
+            mask = 0
+            for gy in range(7):
+                rows = [y for y in ys if (y - ys[0]) * 7 // (ys[-1] - ys[0] + 1) == gy]
+                for gx in range(5):
+                    cells = [ink(x, y) for y in rows for x in xs if (x - xs[0]) * 5 // len(xs) == gx]
+                    if cells and sum(cells) * 2 >= len(cells):
+                        mask |= 1 << (5 * gy + gx)
+            distance, char = min(((mask ^ shape).bit_count(), char)
+                                 for char, shapes in CHART_DIGITS.items() for shape in shapes)
+            line += char if distance <= 7 else "?"
+        lines.append(line)
+    return lines
+
+
 def screen_stats(w, h, bgra):
     """mean and spread of the brightness over about 20,000 pixels; flat is one colour (black, white, a fade)"""
     step = max(1, (w * h) // 20000)
@@ -2199,6 +2245,8 @@ def play_steps(game, scenario, settings, shots, run, results):
             img = game.screen()
             if img:
                 screen = screen_stats(*img)
+                if step.get("chart_counts"):
+                    screen["chart_counts"] = chart_counts(*img)
                 if step.get("measure"):
                     screen["edges"] = {k: edges(*img, box) for k, box in step["measure"].items()}
                 if step.get("luma"):

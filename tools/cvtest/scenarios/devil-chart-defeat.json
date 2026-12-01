@@ -1,0 +1,65 @@
+{
+  "name": "devil-chart-defeat",
+  "after": "devil-chart.json",
+  "settings": {
+    "game_language": 1
+  },
+  "env": {
+    "CV_TEST_DEVIL_CHART_PROGRESS": "1",
+    "CV_CHART_TRACE": "1",
+    "CV_TEXT_TRACE": "1"
+  },
+  "steps": [
+    {
+      "press": "0:start,1300:wait",
+      "expect": [
+        "not menu"
+      ]
+    },
+    {
+      "press": "0:warp=5.3,10f:wait:20f"
+    },
+    {
+      "until": "room == 3 and player.active and not loading and not cutscene",
+      "timeout": 50
+    },
+    {
+      "until": "len(enemies) > 0 and enemies[0].dist < 450",
+      "poll": "0f:wait:10f",
+      "timeout": 45
+    },
+    {
+      "press": "0f:black:5f,5f:wait:10f",
+      "shot": "before-attack"
+    },
+    {
+      "until": "evo.devils[4].a4 > shots['before-attack'].state.evo.devils[4].a4",
+      "poll": "0:heal,0f:b:3f,6f:b:3f,12f:wait:1f",
+      "timeout": 65,
+      "shot": "kill-credit",
+      "expect": [
+        "player.exp > shots['before-attack'].state.player.exp"
+      ]
+    },
+    {
+      "press": "0:start,1000:wait",
+      "expect": [
+        "menu"
+      ]
+    },
+    {
+      "press": "0:rt,1100:down,1400:a,2600:wait",
+      "shot": "tree-revisit"
+    },
+    {
+      "press": "0:a,1100:wait",
+      "shot": "after-defeat",
+      "chart_counts": true,
+      "expect": [
+        "evo.devils[4].a4 > shots['seed'].state.evo.devils[4].a4",
+        "screen.chart_counts[0] == str(evo.devils[4].a4) + '/40'",
+        "any(('ability 27 drawn '+str(evo.devils[4].a4)+'/40 at') in line for line in log)"
+      ]
+    }
+  ]
+}
