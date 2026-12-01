@@ -22,7 +22,7 @@ X86_EXTERN_FUNC(CV_ORIGINAL(CV_ELIGIBLE_ABILITY));
 X86_EXTERN_FUNC(CV_ORIGINAL(CV_CHART_LABEL));
 X86_EXTERN_FUNC(CV_ORIGINAL(CV_CHART_LAYOUT));
 
-bool g_devil_chart_progress = std::getenv("CV_TEST_DEVIL_CHART_PROGRESS") != nullptr;
+bool g_devil_chart_progress = false;
 
 namespace {
 template<class T> T ReadChart(const uint8_t* base, uint32_t at) {

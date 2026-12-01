@@ -2,10 +2,10 @@
   "name": "devil-chart-defeat",
   "after": "devil-chart.json",
   "settings": {
+    "devil_chart_progress": true,
     "game_language": 1
   },
   "env": {
-    "CV_TEST_DEVIL_CHART_PROGRESS": "1",
     "CV_CHART_TRACE": "1",
     "CV_TEXT_TRACE": "1"
   },

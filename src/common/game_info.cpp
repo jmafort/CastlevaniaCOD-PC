@@ -34,6 +34,7 @@ extern uint32_t g_texture_pack_size;          // texpack.cpp
 extern bool g_texture_pack_materials;         // texpack.cpp
 extern uint32_t g_button_layout;              // texpack.cpp
 extern bool g_lament_save;                    // menu.cpp, read by hooks.cpp
+extern bool g_devil_chart_progress;
 extern bool g_ps2_stick;                      // menu.cpp, read by hooks.cpp and keyboard.cpp
 extern bool g_invert_camera_x;                // menu.cpp, read by keyboard.cpp
 extern bool g_invert_camera_y;                // menu.cpp, read by keyboard.cpp
@@ -143,6 +144,7 @@ const app::GameInfo app::kGame = {
                 {"texture_pack_materials", &g_texture_pack_materials, nullptr},
                 {"button_layout", nullptr, &g_button_layout},
                 {"lament_save", &g_lament_save, nullptr},
+                {"devil_chart_progress", &g_devil_chart_progress, nullptr},
                 {"evo_crystals", nullptr, &g_evo_crystals},
                 {"game_language", nullptr, &g_game_language},
                 {"ps2_stick", &g_ps2_stick, nullptr},

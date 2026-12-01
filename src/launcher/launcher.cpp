@@ -3634,6 +3634,7 @@ struct Settings {
     bool texture_pack_materials = true;  // the pack's normal and ORM maps (texpack.cpp)
     uint32_t button_layout = 0;         // 0 Xbox, 1 PS2
     bool lament_save = false;           // the Moai of a Lament of Innocence save (hooks.cpp)
+    bool devil_chart_progress = false;
     uint32_t evo_crystals = 1;          // what an Evo Crystal counts as: 1 (the game's), 2, 4, 8 (hooks.cpp)
     bool ps2_stick = true;              // the sticks as the PS2 read them (hooks.cpp)
     bool invert_camera_x = false, invert_camera_y = false;  // the camera stick the other way (keyboard.cpp)
@@ -3722,6 +3723,7 @@ struct Settings {
         texture_pack_materials = rest["texture_pack_materials"].value_or(texture_pack_materials);
         button_layout = rest["button_layout"].value_or(button_layout);
         lament_save = rest["lament_save"].value_or(lament_save);
+        devil_chart_progress = rest["devil_chart_progress"].value_or(devil_chart_progress);
         evo_crystals = rest["evo_crystals"].value_or(evo_crystals);
         if (evo_crystals != 2 && evo_crystals != 4 && evo_crystals != 8) evo_crystals = 1;
         ps2_stick = rest["ps2_stick"].value_or(ps2_stick);
@@ -3810,6 +3812,7 @@ struct Settings {
         rest.insert_or_assign("texture_pack_materials", texture_pack_materials);
         rest.insert_or_assign("button_layout", int64_t(button_layout));
         rest.insert_or_assign("lament_save", lament_save);
+        rest.insert_or_assign("devil_chart_progress", devil_chart_progress);
         rest.insert_or_assign("evo_crystals", int64_t(evo_crystals));
         rest.insert_or_assign("ps2_stick", ps2_stick);
         rest.insert_or_assign("invert_camera_x", invert_camera_x);
@@ -5237,7 +5240,7 @@ private:
                std::to_string(s.keep_open) + "|" + std::to_string(s.menu_key) + "|" + std::to_string(s.texture_pack) +
                std::to_string(s.texture_pack_size) + std::to_string(s.texture_pack_materials) + "|" +
                std::to_string(s.button_layout) +
-               std::to_string(s.lament_save) + std::to_string(s.evo_crystals) + "|" + s.gpu + "|" + s.language + "|" + std::to_string(s.game_language) +
+               std::to_string(s.lament_save) + std::to_string(s.devil_chart_progress) + std::to_string(s.evo_crystals) + "|" + s.gpu + "|" + s.language + "|" + std::to_string(s.game_language) +
                "|" + s.translation + std::to_string(s.translation_dub) +
                "|" + std::to_string(s.ps2_stick) + std::to_string(s.invert_camera_x) + std::to_string(s.invert_camera_y) +
                std::to_string(s.new_camera) + "|" + std::to_string(s.sprint) + std::to_string(s.sprint_stays) +
@@ -6279,6 +6282,9 @@ private:
                                                       "card: a Moai at the far end of the room behind the first "
                                                       "courtyard, beside the potion, for the item list."));
         ToggleRight("lament", settings_.lament_save);
+        EndSetting();
+        BeginSetting(T("Devil chart progress"), T("Reveals the summoned Devil's hidden counts, with stronger enemies giving more points toward ordinary skills."));
+        ToggleRight("devil_chart_progress", settings_.devil_chart_progress);
         EndSetting();
         BeginSetting(T("Evo Crystal Multiplier"), T("Each Evo Crystal an Innocent Devil takes counts this many times "
                                                     "toward its evolution, for the late forms that want 70 to 100 "

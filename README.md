@@ -671,6 +671,7 @@ background first); the size pictures load at applies from the next start.
 - **Lament of Innocence Save** - As the PS2 game did when it found a Lament of Innocence save on the memory card:
   a Moai to pick up at the far end of the room behind the first courtyard, beside the potion, for completing the
   item list (the launcher's or the in-game menu's Game page; `lament_save = true`).
+- **Devil chart progress** (`devil_chart_progress`, off by default) shows the summoned Devil's hidden progress on its chart. Stronger enemies give more points toward ordinary abilities. A target shown alone as `/200` belongs to a later ability.
 - **Evo Crystal Multiplier** - Each Evo Crystal an Innocent Devil takes counts 2, 4 or 8 times toward its evolution
   (1x by default: once, as in the game; the launcher's or the in-game menu's Game page; `evo_crystals = 8`). A devil evolves
   once it has enough crystals of one kind (40 to 100, by its form; the kind is the weapon Hector fought with), so the

@@ -3,10 +3,10 @@
   "after": "title-continue.json",
   "save": "user19eu",
   "settings": {
+    "devil_chart_progress": true,
     "game_language": 1
   },
   "env": {
-    "CV_TEST_DEVIL_CHART_PROGRESS": "1",
     "CV_CHART_TRACE": "1",
     "CV_TEXT_TRACE": "1"
   },
@@ -56,6 +56,18 @@
         "evo.devils[4].a4 == 19",
         "devil_out.record_hex == shots['seed'].state.devil_out.record_hex"
       ]
+    },
+    {
+      "press": "0:set=devil_chart_progress=false,0f:wait:6f",
+      "shot": "option-off",
+      "chart_counts": true,
+      "expect": ["screen.chart_counts == ['', '']", "devil_out.record_hex == shots['seed'].state.devil_out.record_hex"]
+    },
+    {
+      "press": "0:set=devil_chart_progress=true,0f:wait:6f",
+      "shot": "option-on",
+      "chart_counts": true,
+      "expect": ["screen.chart_counts == ['19/40', '/200']"]
     },
     {
       "press": "0:b,800:wait",

@@ -61,7 +61,7 @@
       "shot": "game",
       "stop_on_fail": false,
       "expect": [
-        "'evo' in menu_controls",
+        "'evo' in menu_controls and 'devil_chart_progress' in menu_controls",
         "menu_text_overflow == 0",
         "{'en': 'Game', 'pt-BR': 'Jogo', 'es': 'Juego', 'it': 'Gioco', 'ru': 'Игра', 'fr': 'Jeu', 'de': 'Spiel'}[(saved.launcher_language or 'en')] in menu_texts",
         "{'en': 'SOUND', 'pt-BR': 'SOM', 'es': 'SONIDO', 'it': 'AUDIO', 'ru': 'ЗВУК', 'fr': 'SON', 'de': 'TON'}[(saved.launcher_language or 'en')] in menu_texts",
@@ -76,6 +76,12 @@
         }
       }
     },
+    {"press": "0:menuscroll,0f:wait:10f", "shot": "devil-chart-setting",
+     "expect": ["menu_scroll > 0", "menu_text_overflow == 0", "'devil_chart_progress' in menu_controls"]},
+    {"press": "0:menumouse=devil_chart_progress/left,0f:wait:20f", "shot": "devil-chart-help",
+     "expect": ["saved.devil_chart_progress == True", "menu_text_overflow == 0",
+                "any({'en': 'hidden counts', 'pt-BR': 'contadores ocultos', 'es': 'contadores ocultos', 'it': 'conteggi nascosti', 'ru': 'скрытые счётчики', 'fr': 'compteurs cachés', 'de': 'verborgenen Zähler'}[(saved.launcher_language or 'en')] in text for text in menu_texts)"]},
+    {"click": "devil_chart_progress", "press": "0f:wait:10f", "expect": ["saved.devil_chart_progress == False"]},
     {
       "click": "tab.Controls",
       "press": "0f:wait:10f",

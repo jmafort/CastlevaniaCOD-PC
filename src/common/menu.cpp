@@ -47,6 +47,7 @@ bool g_pause_on_focus_loss = true;
 uint32_t g_menu_key = VK_F10;  // virtual key that opens the menu
 bool g_launcher_keep_open = false;  // the launcher's, kept when the game writes the file
 bool g_lament_save = false;  // as with a Lament of Innocence save on the PS2's memory card (hooks.cpp)
+extern bool g_devil_chart_progress;
 uint32_t g_evo_crystals = 1;  // what an Evo Crystal a devil takes counts as: 1 (the game's), 2, 4, 8 (hooks.cpp)
 bool g_ps2_stick = true;     // the sticks as the PS2 read them, without the Xbox's dead zone by axis (hooks.cpp)
 bool g_invert_camera_x = false;  // the right stick turns the camera the other way across (keyboard.cpp)
@@ -857,6 +858,8 @@ void GameTab(bool& save) {
                                          "the far end of the room behind the first courtyard, beside the potion, for "
                                          "the item list."));
     save |= Check("##lament", &g_lament_save);
+    Row(T("Devil chart progress"), T("Reveals the summoned Devil's hidden counts, with stronger enemies giving more points toward ordinary skills."));
+    save |= Check("##devil_chart_progress", &g_devil_chart_progress);
     Row(T("Evo Crystal Multiplier"), T("Each Evo Crystal an Innocent Devil takes counts this many times toward its "
                                        "evolution, for the late forms that want 70 to 100 crystals of a kind. 1x: "
                                        "one, as in the game."));
@@ -1033,6 +1036,7 @@ void Defaults() {
     g_pause_on_focus_loss = true;
     g_button_layout = 0;
     g_lament_save = false;
+    g_devil_chart_progress = false;
     g_evo_crystals = 1;
     g_ps2_stick = true;
     g_invert_camera_x = g_invert_camera_y = false;
