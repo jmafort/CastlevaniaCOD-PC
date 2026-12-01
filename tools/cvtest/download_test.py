@@ -33,6 +33,12 @@ alone, its outcome in update/fetch.txt: the failure's name and number and the pl
     no-validator, connect-silent, restart-slow (a continue answered whole, rewritten from 0 for over a minute: not a
     trickle), disk-full-200 (the disk full while that whole answer is written: "disk-full"); Linux tls-plain, tls-cut,
     tls-to-http with curl and with wget alone (an https download https on every hop: the http address asked nothing)
+  - round 4 (the re-check): range-junk, a 206 whose Content-Range has the right numbers and text after them: not
+    taken (started over whole), and the trace has the numbers alone; the trace is its owner's alone (Linux); Linux with
+    wget alone: redirect-query, redirect-fragment, redirect-authority (a Location that is a query alone, a fragment
+    alone, and a reference from an address without a path: each the right file), redirect-loop (ended at ten hops, the
+    302 said); restart-slow-noread: the continue answered whole with wget's read count not readable (a copy of wget
+    its user may run but not read) is started again from 0 at once, not ended as a trickle
 The report is in out/test/download-<time>; the install is deleted after a run that passed, unless --keep.
 """
 import os
@@ -354,6 +360,22 @@ def download_cases(run, only):
     if want("range-star"):
         # a 206 whose Content-Range gives no whole size: not taken
         results.append(fetch_case(run, "range-star", "cutonce80,rangestar", "none", checks=started_over))
+    if want("range-junk"):
+        # round 4 (S3, S6): a 206 whose Content-Range has the right numbers and other text after them: not taken as a
+        # range (through 1.15.1's first build its numbers were given though the field was refused), and the trace has
+        # the validated numbers alone, nothing of the header's own text (Windows' copied it)
+        trace = run.pkg / "update" / "download-trace.txt"
+        trace.unlink(missing_ok=True)
+
+        def junk_not_copied(r, reqs, errors, warnings):
+            text = trace.read_text(encoding="utf-8", errors="replace") if trace.exists() else ""
+            if not text:
+                errors.append("no trace written")
+            if "JUNK38" in text or re.search(r"bytes \d+-\d+/", text):
+                errors.append(f"the trace copies the Content-Range's text: {text[-400:]!r}")
+        results.append(fetch_case(run, "range-junk", "cutonce80,rangejunk", "none",
+                                  checks=both(started_over, junk_not_copied), more_env={"CV_DOWNLOAD_TRACE": "1"}))
+        trace.unlink(missing_ok=True)
     if want("trace"):
         # CV_DOWNLOAD_TRACE (S3): hosts, statuses, offsets and validators' presence; no query string (a signed address's
         # signature), no header line copied; on Linux nothing of the tools' raw output left beside the file
@@ -375,6 +397,8 @@ def download_cases(run, only):
             left = sorted(p.name for p in folder.iterdir() if p.name != "made-up.bin")
             if left:
                 errors.append(f"left beside the file: {left}")
+            if LINUX and trace.exists() and trace.stat().st_mode & 0o777 != 0o600:
+                errors.append(f"the trace is not its owner's alone: {oct(trace.stat().st_mode & 0o777)}")
             warnings.append(f"trace: {len(text)} bytes")
         results.append(fetch_case(run, "trace", "redirect,cutonce80", "none", folder=folder, checks=clean,
                                   url=run.server.url("redirect,cutonce80", "made-up.bin") + "?sig=SECRET38",
@@ -482,6 +506,62 @@ def download_cases(run, only):
                 results.append(fetch_case(run, "disk-full-200", "norange,cutonce10", "disk-full", folder=folder,
                                           tool="wget", more_env=env, prefix=(
                     unshare, "-rm", "/bin/sh", "-c", f"{mount} -t tmpfs -o size=2m tmpfs '{folder}' && exec \"$0\" \"$@\"")))
+            # round 4 (S4): wget's redirects taken as URI references, hop by hop: a query alone (the same file, another
+            # query), a fragment alone (the same address), an address without a path but with a query (the reference
+            # from its root); through 1.15.1's first build the first two asked the folder, the third a wrong host. And a
+            # redirect loop ends at the limit (ten hops), said as the 302 it is, not asked again
+            for name, options, w, url in (("redirect-query", "redirectquery", "none", None),
+                                          ("redirect-fragment", "redirectfrag", "none", None),
+                                          ("redirect-authority", "-", "none", f"{run.server.base}?from=root"),
+                                          ("redirect-loop", "redirectloop", "status", None)):
+                if not want(name):
+                    continue
+
+                def hops(r, reqs, errors, warnings, name=name):
+                    every = run.server.requests()
+                    if name == "redirect-loop":
+                        if r["number"] != "302":
+                            errors.append(f"its number is {r['number']}, not 302")
+                        if not 2 <= len(every) <= 11:
+                            errors.append(f"asked {len(every)} times: a loop is ended at ten redirects, not asked again")
+                    elif any(q["status"] == 404 for q in every):
+                        errors.append(f"a wrong address asked: {[(q['path'], q['status']) for q in every]}")
+                results.append(fetch_case(run, name, options, w, more_env=env, tool="wget", checks=hops, url=url))
+            if want("restart-slow-noread"):
+                # round 4 (S5): the same continue answered whole at 20 KiB/s, where wget's read count
+                # (/proc/<pid>/io) cannot be read: a copy of wget its user may run but not read runs undumpable, its
+                # counter closed to that user (no hook). The launcher ends that continue at once and starts again from
+                # 0 (through 1.15.1's first build the rewrite from 0, its size not growing, was ended as a trickle
+                # after a minute, again and again)
+                closed = run.work / "wget-noread"
+                closed.mkdir(exist_ok=True)
+                if not (closed / "wget").exists():
+                    shutil.copy2(wget, closed / "wget")
+                    (closed / "wget").chmod(0o111)
+                small = run.server.files["small.bin"]
+                folder = run.work / "restart-slow-noread-wget"
+                folder.mkdir(exist_ok=True)
+                to = folder / "made-up.bin"
+                to.unlink(missing_ok=True)
+                run.server.clear()
+                r = run.fetch(run.server.url("norange,cutonce80,slow20", "small.bin"), to, more_env={"PATH": str(closed)},
+                              timeout=400)
+                reqs = run.server.requests("small.bin")
+                errors = []
+                if r["kind"] != "none" or not to.exists() or to.read_bytes() != small:
+                    errors.append(f"none wanted, the file whole: {said(r)}")
+                late = [q for q in reqs[1:-1] if q["cut"] and q["sent"] > (512 << 10)]
+                if late:
+                    errors.append(f"the rewrite from 0 was ended late, as a trickle ({[(q['range'], q['status'], q['sent'], q['cut']) for q in reqs]})")
+                if not reqs or reqs[-1]["range"] or reqs[-1]["status"] != 200 or reqs[-1]["cut"]:
+                    errors.append(f"not started again from 0 whole ({[(q['range'], q['status'], q['sent'], q['cut']) for q in reqs]})")
+                seen = "; ".join(f"{q['range'] or 'whole'}->{q['status']} {q['sent']}{' cut' if q['cut'] else ''}"
+                                 for q in reqs)
+                print(f"  {'ok  ' if not errors else 'FAIL'} restart-slow-noread (wget): {said(r)}; server: {seen}",
+                      flush=True)
+                results.append(result("restart-slow-noread (wget): wget's read count not readable, a continue answered "
+                                      "whole is started again from 0 at once, not ended as a trickle", errors,
+                                      [said(r), seen]))
     if LINUX and (not only or only & {"tls-plain", "tls-cut", "tls-to-http"}):
         if getattr(run, "tls_cert", None):
             results += tls_cases(run, only)

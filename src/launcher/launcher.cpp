@@ -1977,12 +1977,23 @@ void Trace(const std::string& line) {
     fs::create_directories(dir, ec);
     uint64_t size = fs::file_size(file, ec);
     if (!ec && size > (256u << 10)) fs::rename(file, dir / "download-trace.old.txt", ec);
-    {
-        std::ofstream out(file, std::ios::binary | std::ios::app);
-        out << line << "\n";
+#ifdef _WIN32
+    std::ofstream out(file, std::ios::binary | std::ios::app);
+    out << line << "\n";
+#else
+    // made for its owner alone from the start (through 1.15.1's first build it was made as the umask let it and only
+    // then narrowed)
+    int fd = open(file.c_str(), O_WRONLY | O_CREAT | O_APPEND | O_CLOEXEC, 0600);
+    if (fd < 0) return;
+    fchmod(fd, 0600);  // one made by an earlier build
+    std::string text = line + "\n";
+    for (size_t at = 0; at < text.size();) {
+        ssize_t w = write(fd, text.data() + at, text.size() - at);
+        if (w < 0 && errno == EINTR) continue;
+        if (w <= 0) break;
+        at += size_t(w);
     }
-#ifndef _WIN32
-    fs::permissions(file, fs::perms::owner_read | fs::perms::owner_write, fs::perm_options::replace, ec);
+    close(fd);
 #endif
 }
 
@@ -2002,11 +2013,15 @@ std::string Validator(const Begun& b) {
 bool Continuable(const Begun& b) { return b.total && !Validator(b).empty(); }
 
 // Content-Range's value: "bytes <first>-<last>/<whole>" (first, last and whole set), or "bytes */<whole>" (a 416's: whole
-// alone). False for anything else, or a whole of "*" (not known) or a last before the first or past the whole
-bool ParseContentRange(std::string_view v, uint64_t& first, uint64_t& last, uint64_t& whole) {
-    first = last = UINT64_MAX;
-    whole = 0;
-    while (!v.empty() && v.front() == ' ') v.remove_prefix(1);
+// alone). False for anything else, or a whole of "*" (not known) or a last before the first or past the whole: then
+// nothing of it is given (first, last UINT64_MAX, whole 0). The numbers are read into this function's own and given
+// only once the whole field was read (through 1.15.1's first build a field with the right numbers and something else
+// after them was refused, but its numbers were given and checked as a valid range)
+bool ParseContentRange(std::string_view v, uint64_t& first_out, uint64_t& last_out, uint64_t& whole_out) {
+    first_out = last_out = UINT64_MAX;
+    whole_out = 0;
+    uint64_t first = UINT64_MAX, last = UINT64_MAX, whole = 0;
+    while (!v.empty() && (v.front() == ' ' || v.front() == '\t')) v.remove_prefix(1);
     if (v.substr(0, 6) != "bytes ") return false;
     v.remove_prefix(6);
     auto number = [&](uint64_t& out) {
@@ -2028,9 +2043,22 @@ bool ParseContentRange(std::string_view v, uint64_t& first, uint64_t& last, uint
     if (v.empty() || v.front() != '/') return false;
     v.remove_prefix(1);
     if (!number(whole) || !whole) return false;
-    while (!v.empty() && (v.back() == ' ' || v.back() == '\r')) v.remove_suffix(1);
+    while (!v.empty() && (v.back() == ' ' || v.back() == '\t' || v.back() == '\r')) v.remove_suffix(1);
     if (!v.empty()) return false;
-    return last == UINT64_MAX || last < whole;
+    if (last != UINT64_MAX && last >= whole) return false;
+    first_out = first;
+    last_out = last;
+    whole_out = whole;
+    return true;
+}
+
+// a Content-Range as the trace writes it: its numbers once read whole ("range <first>-<last>/<whole>", "range
+// */<whole>"), "range not valid" for one that was not; nothing of the header's own text
+std::string TraceRange(bool said, const HttpAnswer& a) {
+    if (!said) return {};
+    if (!a.whole) return ", range not valid";
+    return ", range " + (a.first == UINT64_MAX ? std::string("*") : std::to_string(a.first) + "-" + std::to_string(a.last)) +
+           "/" + std::to_string(a.whole);
 }
 
 // a 206 to "Range: bytes=<have>-" with If-Range (Validator(b)) is the rest of the same file: its range from have to the
@@ -2492,7 +2520,7 @@ Failed Download(const std::wstring& url, const fs::path& to, std::atomic<float>&
         if (!text.empty()) ParseContentRange(Utf8(text), a.first, a.last, a.whole);
         a.etag = Utf8(HeaderOf(h, HTTP_QUERY_ETAG));
         a.modified = Utf8(HeaderOf(h, HTTP_QUERY_LAST_MODIFIED));
-        Trace("  -> " + std::to_string(status) + (text.empty() ? "" : " " + Utf8(text)) +
+        Trace("  -> " + std::to_string(status) + TraceRange(!text.empty(), a) +
               (a.length ? ", length " + std::to_string(a.length) : "") + Validators(a));
         if (have && status == 206 && RestOf(begun, have, a)) {
             // the rest of the same file, from where the part stopped
@@ -3215,41 +3243,57 @@ struct HeaderFile {
 };
 
 // the last answer's status, Location, length, Content-Range, ETag and Last-Modified in the headers curl (-D) or wget
-// (-S, in its log) wrote: the answer after any redirect followed; every Location on the way in locations
-HttpAnswer ReadHeaders(const std::string& text) {
+// (-S, in its log) wrote: the answer after any redirect followed; every Location on the way in locations. Only the
+// server's own lines are read: curl's -D file has nothing else, and wget's log has the server's lines two spaces in,
+// among lines of its own ("Location: <url> [following]", "Length: ...") that are not the server's (through 1.15.1's
+// first build both were read alike). A value is taken without the spaces and tabs around it
+HttpAnswer ReadHeaders(const std::string& text, bool wget) {
     HttpAnswer a;
     std::istringstream f(text);
     std::string line;
-    auto value = [](const std::string& v, size_t at) {
-        std::string s = v.substr(at);
-        s.erase(0, s.find_first_not_of(' '));
+    // the spaces and tabs around a value; wget writes a tab of the server's as the two characters \t
+    auto trim = [wget](std::string s) {
+        for (bool more = true; more;) {
+            more = false;
+            while (!s.empty() && (s.front() == ' ' || s.front() == '\t')) s.erase(0, 1), more = true;
+            while (!s.empty() && (s.back() == ' ' || s.back() == '\t' || s.back() == '\r')) s.pop_back(), more = true;
+            if (wget && s.compare(0, 2, "\\t") == 0) s.erase(0, 2), more = true;
+            if (wget && s.size() >= 2 && s.compare(s.size() - 2, 2, "\\t") == 0) s.resize(s.size() - 2), more = true;
+        }
         return s;
     };
     while (std::getline(f, line)) {
-        size_t p = line.find_first_not_of(" \t");
-        if (p == std::string::npos) continue;
-        std::string v = line.substr(p);
-        while (!v.empty() && (v.back() == '\r' || v.back() == ' ')) v.pop_back();
-        std::string low = v.substr(0, v.find(':') == std::string::npos ? 0 : v.find(':') + 1);
-        for (char& c : low) c = char(std::tolower(uint8_t(c)));
+        if (wget) {
+            // the server's lines: two spaces, then the line (a third space or a tab: a progress line of wget's own)
+            if (line.size() < 3 || line[0] != ' ' || line[1] != ' ' || line[2] == ' ' || line[2] == '\t') continue;
+            line.erase(0, 2);
+        } else if (line.empty() || line[0] == ' ' || line[0] == '\t') {
+            continue;  // an empty line between answers, or a folded line's rest
+        }
+        std::string v = trim(line);
         if (v.compare(0, 5, "HTTP/") == 0) {
             size_t sp = v.find(' ');
             HttpAnswer next;  // a later answer's own fields
             next.status = sp == std::string::npos ? 0 : std::atoi(v.c_str() + sp + 1);
             next.locations = std::move(a.locations);
             a = std::move(next);
-        } else if (low == "location:") {
-            std::string l = value(v, 9);
-            a.location = l.substr(0, l.find(' '));  // wget adds " [following]"
+            continue;
+        }
+        size_t colon = v.find(':');
+        if (colon == std::string::npos) continue;
+        std::string name = v.substr(0, colon), value = trim(v.substr(colon + 1));
+        for (char& c : name) c = char(std::tolower(uint8_t(c)));
+        if (name == "location") {
+            a.location = value;
             a.locations.push_back(a.location);
-        } else if (low == "content-length:") {
-            a.length = std::strtoull(value(v, 15).c_str(), nullptr, 10);
-        } else if (low == "content-range:") {
-            ParseContentRange(value(v, 14), a.first, a.last, a.whole);
-        } else if (low == "etag:") {
-            a.etag = value(v, 5);
-        } else if (low == "last-modified:") {
-            a.modified = value(v, 14);
+        } else if (name == "content-length") {
+            a.length = std::strtoull(value.c_str(), nullptr, 10);
+        } else if (name == "content-range") {
+            ParseContentRange(value, a.first, a.last, a.whole);
+        } else if (name == "etag") {
+            a.etag = value;
+        } else if (name == "last-modified") {
+            a.modified = value;
         }
     }
     return a;
@@ -3257,19 +3301,100 @@ HttpAnswer ReadHeaders(const std::string& text) {
 
 bool Redirect(int status) { return status == 301 || status == 302 || status == 303 || status == 307 || status == 308; }
 
-// a Location taken against the address that answered it: whole, from the scheme on (//host...), from the host's root
-// (/path), or beside the path
+// a Location taken against the address that answered it, as a URI reference (RFC 3986, 5.2): whole (with its own
+// scheme), from the host on (//host...), from the host's root (/path), a query alone (?q: the same path, another
+// query), a fragment alone (#f: the same address), or a path beside the last one's ("..", "." taken out). The fragment
+// is left out (it is never sent). Through 1.15.1's first build a query alone lost the path's last part (the folder was
+// asked, not the file), and an address without a path but with a query was split at the wrong place
 std::string Resolve(const std::string& at, const std::string& location) {
-    size_t scheme = location.find("://");
-    if (scheme != std::string::npos && location.find_first_of("/?#") > scheme) return location;
-    size_t colon = at.find("://");
-    if (colon == std::string::npos) return location;
-    if (location.compare(0, 2, "//") == 0) return at.substr(0, colon + 1) + location;
-    size_t root = at.find('/', colon + 3);
-    std::string origin = at.substr(0, root);
-    if (!location.empty() && location[0] == '/') return origin + location;
-    std::string path = root == std::string::npos ? "/" : at.substr(root, at.find_first_of("?#", root) - root);
-    return origin + path.substr(0, path.rfind('/') + 1) + location;
+    struct Uri {
+        std::string scheme, authority, path, query;
+        bool has_authority = false, has_query = false;
+    };
+    auto split = [](std::string s) {
+        Uri u;
+        if (size_t hash = s.find('#'); hash != std::string::npos) s.resize(hash);
+        size_t colon = s.find(':');
+        if (colon != std::string::npos && colon > 0 && std::isalpha(uint8_t(s[0])) &&
+            s.find_first_of("/?") > colon &&
+            std::all_of(s.begin(), s.begin() + long(colon),
+                        [](char c) { return std::isalnum(uint8_t(c)) || c == '+' || c == '-' || c == '.'; })) {
+            u.scheme = s.substr(0, colon);
+            for (char& c : u.scheme) c = char(std::tolower(uint8_t(c)));
+            s.erase(0, colon + 1);
+        }
+        if (s.compare(0, 2, "//") == 0) {
+            size_t end = s.find_first_of("/?", 2);
+            u.has_authority = true;
+            u.authority = s.substr(2, end == std::string::npos ? std::string::npos : end - 2);
+            s = end == std::string::npos ? std::string() : s.substr(end);
+        }
+        if (size_t q = s.find('?'); q != std::string::npos) {
+            u.has_query = true;
+            u.query = s.substr(q + 1);
+            s.resize(q);
+        }
+        u.path = s;
+        return u;
+    };
+    // RFC 3986's remove_dot_segments
+    auto dots = [](std::string in) {
+        std::string out;
+        while (!in.empty()) {
+            if (in.compare(0, 3, "../") == 0) in.erase(0, 3);
+            else if (in.compare(0, 2, "./") == 0) in.erase(0, 2);
+            else if (in.compare(0, 3, "/./") == 0) in.erase(0, 2);
+            else if (in == "/.") in = "/";
+            else if (in.compare(0, 4, "/../") == 0 || in == "/..") {
+                in = in.size() == 3 ? std::string("/") : in.substr(3);
+                size_t cut = out.rfind('/');
+                out.resize(cut == std::string::npos ? 0 : cut);
+            } else if (in == "." || in == "..") {
+                in.clear();
+            } else {
+                size_t next = in.find('/', in[0] == '/' ? 1 : 0);
+                out += in.substr(0, next);
+                in = next == std::string::npos ? std::string() : in.substr(next);
+            }
+        }
+        return out;
+    };
+    Uri b = split(at), r = split(location), t;
+    if (b.scheme.empty()) return location;
+    if (!r.scheme.empty()) {
+        t = r;
+        t.path = dots(r.path);
+    } else {
+        t.scheme = b.scheme;
+        if (r.has_authority) {
+            t.has_authority = true;
+            t.authority = r.authority;
+            t.path = dots(r.path);
+            t.has_query = r.has_query;
+            t.query = r.query;
+        } else {
+            t.has_authority = b.has_authority;
+            t.authority = b.authority;
+            if (r.path.empty()) {
+                t.path = b.path;
+                t.has_query = r.has_query || b.has_query;
+                t.query = r.has_query ? r.query : b.query;
+            } else {
+                if (r.path[0] == '/') {
+                    t.path = dots(r.path);
+                } else if (b.has_authority && b.path.empty()) {
+                    t.path = dots("/" + r.path);
+                } else {
+                    size_t slash = b.path.rfind('/');
+                    t.path = dots((slash == std::string::npos ? std::string() : b.path.substr(0, slash + 1)) + r.path);
+                }
+                t.has_query = r.has_query;
+                t.query = r.query;
+            }
+        }
+    }
+    return t.scheme + ":" + (t.has_authority ? "//" + t.authority : std::string()) + t.path +
+           (t.has_query ? "?" + t.query : std::string());
 }
 
 // a write that failed: the disk full when it has no room left for the rest (curl and wget say only "write error")
@@ -3319,9 +3444,15 @@ Failed FetchUrl(const std::string& url, const fs::path& to, uint64_t size, std::
     uint64_t best = 0;
     Begun begun;  // the whole file's size, ETag and date, as the answer that began the part said them
     Failed fail;
+    // the part emptied, to start again from the file's first byte: false (fail says why) when it could not be (through
+    // 1.15.1's first build that error was let by, and the tool then chose where to go on from)
     auto restart = [&]() {
-        fs::resize_file(part, 0, ec);
         begun = {};
+        std::error_code e;
+        fs::resize_file(part, 0, e);
+        if (!e) return true;
+        fail = WriteFailed(part, size, e.value());
+        return false;
     };
     Trace("download from " + TraceHost(url) + " into " + to.filename().string());
     for (int attempt = 0; attempt < kMaxTries && !done; attempt++) {
@@ -3335,7 +3466,7 @@ Failed FetchUrl(const std::string& url, const fs::path& to, uint64_t size, std::
         // to be the same file's rest
         if (before && !Continuable(begun)) {
             Trace("     no size or validator to continue by: from the start");
-            restart();
+            if (!restart()) break;
             before = 0;
         }
         std::string if_range = before ? Validator(begun) : std::string();
@@ -3377,13 +3508,17 @@ Failed FetchUrl(const std::string& url, const fs::path& to, uint64_t size, std::
             // timeouts end) ends the tool, as a cut; CV_TEST_CUT_AT's cut too. What came is the part's growth, or the
             // bytes the tool read (its /proc/<pid>/io): a wget that rewrites the part from its first byte (a continue
             // answered with the whole file) leaves its size where it was for as long as that takes, and through 1.15.1's
-            // first build that healthy restart was ended as a trickle after a minute
+            // first build that healthy restart was ended as a trickle after a minute. Where that count cannot be read
+            // (counted false: a system that keeps it from its user), a continue that wget sees answered whole is ended
+            // at once and started again from 0, explicitly, so that the part's growth shows what comes
+            bool counted = true, rewrite = false, answer_seen = !(tool == 1 && before);
             auto received = [&]() -> uint64_t {
                 std::ifstream io("/proc/" + std::to_string(pid) + "/io");
                 std::string key;
                 uint64_t v = 0;
                 while (io >> key >> v)
                     if (key == "rchar:") return v;
+                counted = false;
                 return 0;
             };
             auto window = std::chrono::steady_clock::now();
@@ -3410,13 +3545,24 @@ Failed FetchUrl(const std::string& url, const fs::path& to, uint64_t size, std::
                     trickle = true;
                     kill(pid, SIGTERM);
                 }
+                if (!counted && !answer_seen && !trickle) {
+                    int got = ReadHeaders(hdr.Text(), true).status;
+                    answer_seen = got >= 100;  // a status line written whole
+                    if (got == 200) {
+                        rewrite = true;
+                        trickle = true;  // ended here, as a trickle is (its exit code no matter)
+                        Trace("     a continue answered whole, the read count not readable: from the start now");
+                        kill(pid, SIGTERM);
+                    }
+                }
             });
+            if (rewrite) trickle = false;  // not a stall: the 200's own branch below starts it again from 0
             code = WIFEXITED(status) ? WEXITSTATUS(status) : 1;
             if (cancel.stop) {
                 stopped = true;
                 break;
             }
-            a = ReadHeaders(hdr.Text());
+            a = ReadHeaders(hdr.Text(), tool == 1);
             if (tool == 1 && code == 8 && Redirect(a.status) && !a.location.empty() && hop < 10) {
                 // wget's hop: the next address checked before it is asked
                 std::string next = Resolve(at, a.location);
@@ -3470,7 +3616,7 @@ Failed FetchUrl(const std::string& url, const fs::path& to, uint64_t size, std::
                 break;
             }
             Trace("     a range refused, not of the part's file: from the start");
-            restart();
+            if (!restart()) break;
             fail = {Failure::Cut, uint64_t(code ? code : 33)};
             if (++failures >= kTries) break;
             continue;
@@ -3482,7 +3628,7 @@ Failed FetchUrl(const std::string& url, const fs::path& to, uint64_t size, std::
                 // the whole file again for a continue (a server without Range, or If-Range: the file changed): curl
                 // refuses it (33, the part untouched), a wget that put it after the part's bytes is never kept
                 Trace("     the whole file again: from the start");
-                restart();
+                if (!restart()) break;
                 fail = {Failure::Cut, uint64_t(code ? code : 33)};
                 if (++failures >= kTries) break;
                 continue;
@@ -3490,7 +3636,7 @@ Failed FetchUrl(const std::string& url, const fs::path& to, uint64_t size, std::
         } else if (a.status == 206) {
             if (!before || !RestOf(begun, before, a)) {
                 Trace("     not the rest of the same file: from the start");
-                restart();
+                if (!restart()) break;
                 fail = {Failure::Cut, uint64_t(code ? code : 33)};
                 if (++failures >= kTries) break;
                 continue;
@@ -3499,7 +3645,7 @@ Failed FetchUrl(const std::string& url, const fs::path& to, uint64_t size, std::
         bool body = a.status == 200 || a.status == 206;
         if (code == 0 && body && begun.total && now > begun.total) {
             Trace("     more than the size said: from the start");
-            restart();
+            if (!restart()) break;
             fail = {Failure::Cut, 18};
             now = 0;
         } else if (code == 0 && body && now > 0 && (!begun.total || now == begun.total)) {
@@ -3515,7 +3661,7 @@ Failed FetchUrl(const std::string& url, const fs::path& to, uint64_t size, std::
             retry = PassingStatus(uint64_t(a.status));
         } else if (tool == 0 && code == 33) {
             // the server takes no Range (curl's 33): from the start
-            restart();
+            if (!restart()) break;
             fail = {Failure::Cut, uint64_t(code)};
             now = 0;
         } else {
@@ -3602,7 +3748,7 @@ HttpAnswer HttpRequest(const std::string& url, const fs::path* to, bool follow, 
                 a.failed = {Failure::Stopped};
                 return a;
             }
-            HttpAnswer h = ReadHeaders(hdr.Text());
+            HttpAnswer h = ReadHeaders(hdr.Text(), tool == 1);
             if (tool == 1 && follow && code == 8 && Redirect(h.status) && !h.location.empty() && hop < 10) {
                 std::string next = Resolve(at, h.location);
                 if (secure && !Secure(next)) {

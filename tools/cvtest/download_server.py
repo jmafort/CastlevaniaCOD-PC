@@ -31,6 +31,12 @@ none:
   rangestar     a 206 whose Content-Range gives no whole size ("bytes <first>-<last>/*")
   slow<K>       sent at K KiB a second
   redirecthttp  a 302 to the same path without it on the plain (http) server: from the https server, an insecure hop
+  rangejunk     a 206 whose Content-Range has the right numbers and other text after them ("... JUNK38")
+  redirectquery a 302 whose Location is a query alone ("?v=2": the same file), unless the request has that query
+  redirectfrag  the first request: a 302 whose Location is a fragment alone ("#part": the same address)
+  redirectloop  a 302 to the very same address, every time (a loop a client must end)
+The root, /, with any query: a 302 to the relative "-/made-up.bin" (an address without a path, a query after its host:
+the reference taken against it is /-/made-up.bin).
 Every answer of a file has its ETag and Last-Modified (unless left out); If-Range that does not match them is answered
 with the whole (new) file, as HTTP says. The vendors' own paths (the launcher's CV_DOWNLOAD_FROM: /<their path>/<name>)
 take the options set for that name (options_for), none by default. /repos/<owner>/<repo>/releases answers
@@ -186,6 +192,15 @@ class Server:
             m = re.fullmatch(r"status(\d+)(once)?", o)
             if m and (first or not m.group(2)):
                 return answer(int(m.group(1)), b"made-up error page\n", [("Content-Type", "text/plain")])
+        query = h.path[len(path):]
+        if path == "/":
+            return answer(302, b"", [("Location", "-/made-up.bin")])
+        if "redirectloop" in opts:
+            return answer(302, b"", [("Location", path + query)])
+        if "redirectquery" in opts and "v=2" not in query:
+            return answer(302, b"", [("Location", "?v=2")])
+        if "redirectfrag" in opts and first:
+            return answer(302, b"", [("Location", "#part")])
         for o, to in (("redirect", None), ("redirecthost", self.other_base), ("redirecthttp", self.base)):
             if o in opts:
                 rest = ",".join(x for x in opts if x != o) or "-"
@@ -226,7 +241,8 @@ class Server:
                 start = max(0, start - 1000)
             entry["status"] = 206
             h.send_response(206)
-            h.send_header("Content-Range", f"bytes {start}-{size - 1}/{'*' if 'rangestar' in opts else size}")
+            h.send_header("Content-Range", f"bytes {start}-{size - 1}/{'*' if 'rangestar' in opts else size}"
+                                           f"{' JUNK38' if 'rangejunk' in opts else ''}")
         else:
             entry["status"] = 200
             h.send_response(200)
