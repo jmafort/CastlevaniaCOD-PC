@@ -120,8 +120,10 @@ def main():
     if LINUX:
         check(os.access(game / LAUNCHER, os.X_OK) and os.access(game / "Castlevania", os.X_OK),
               "the new programs can run")
-    # the install's lock (update/lock, held only while a launcher downloads or updates) stays, as the backup does
-    leftovers = [p.name for p in (game / "update").iterdir() if p.name not in ("previous", "check.txt", "lock")]
+    # the install's locks (update/lock, held only while a launcher downloads or updates; update/place-lock, while it
+    # places them) stay, as the backup does
+    leftovers = [p.name for p in (game / "update").iterdir()
+                 if p.name not in ("previous", "check.txt", "lock", "place-lock")]
     check(not leftovers, f"the download and unpacked folder gone ({', '.join(leftovers) or 'nothing left'})")
     for rel, data in mine.items():
         p = game / rel

@@ -140,8 +140,12 @@ On top of Pazzi7054's port:
   file, else downloaded again from the start. Each file but AMD's licence text is checked against its SHA-256 before
   it takes its name, so a file the game loads is always one that passed, and one already there stays when a new
   download does not. One launcher window at a time downloads or updates a game folder: a second one says another
-  window is busy with it. An update that cannot put all its files in place puts back every file it moved and removes
-  what it added, so the folder is as before. One that fails says which step and why, until your next click: no
+  window is busy with it, and no window starts the game while an update puts its files in place; a window left open
+  while another updated the folder finds it up to date rather than installing it again. An update never touches the
+  `mods` folder. An update that cannot put all its files in place puts back every file it moved and removes only what
+  it added (what you or the game added meanwhile stays), so the folder is as before; should even that fail, it says
+  the update was not installed and that what it could not put back is in `update\previous`. One that fails says which
+  step and why, until your next click: no
   connection, the server's answer, the connection cut, a full disk or a folder it cannot write, the unpacking or copy
   after it, or (an update) its package or putting its files in place. If an update were ever stopped in the instant
   between the old launcher leaving its place and the new one taking it, the launcher from before is in

@@ -43,7 +43,21 @@ and, for a close, the window (Home, Update):
   - Linux, with curl and with wget alone (tls-*): the release list on https (the test's certificate trusted by
     CURL_CA_BUNDLE and a WGETRC alone): it redirected to an http address, or naming a package on http: "refused", the
     http address asked NOTHING; on https all the way the update goes through
-The report is in out/test/update-fail-<time>; the install is deleted after a run that passed, unless --keep.
+  - round 4 (the re-check): version-fail now fails the version file's close (CV_TEST_VERSION_FAILS, the test
+    launcher's), a version.txt.new of a player's kept; kept-entries: a link that leads nowhere (Linux), an empty folder
+    and a version.txt.new folder each as they were after the roll-back; walk-fails: a staged folder that cannot be read
+    during the placement (Linux: a folder of mode 000 in the package; Windows: CV_TEST_WALK_FAILS): "place", byte for
+    byte as before; undo-fails says the update is not installed, not everything put back, where to look and the
+    roll-back's own error; two-launchers-readonly: update/lock read-only, the second still "busy"; lock-shared
+    (Linux): the lock file made 0666; place-held: a Play holding update/place-lock, "Close the game"; game-readonly
+    (Windows): a read-only Castlevania.exe is "place" with error 5, not "Close the game"; play-placing (with --disc
+    <the USA disc>): Play while files are placed refused, no game started; window-open: a window left open across
+    another launcher's update says up to date and downloads nothing; staged-link, not-executable (Linux): a link in the
+    package, programs without x bits, refused, nothing moved; mods-kept: mods never touched
+The snapshot an install is compared by is every entry but update/: files by SHA-256 and mode, links by their target,
+folders (an empty one too). The report is in out/test/update-fail-<time>; the install is deleted after a run that
+passed, unless --keep.
+usage: ... [--disc <the USA disc image>]
 """
 import hashlib
 import io
@@ -52,6 +66,7 @@ import os
 import random
 import shutil
 import signal
+import stat
 import subprocess
 import sys
 import tarfile
@@ -102,9 +117,10 @@ def archive(entries, padding_first=0):
     return out.getvalue()
 
 
-def repack(package, replace, add=()):
+def repack(package, replace, add=(), modes=None, extra=()):
     """the package's archive again, its files at the names in replace ({name's end: bytes}) given those bytes, and the
-    files in add ({path: bytes}) put in too"""
+    files in add ({path: bytes}) put in too; Linux: modes ({name's end: mode}) changes those files' modes, and extra
+    ([tarfile.TarInfo, bytes or None]) adds entries of other kinds (a folder of mode 000, a link)"""
     out = io.BytesIO()
     if LINUX:
         with tarfile.open(package) as tin, tarfile.open(fileobj=out, mode="w:xz", preset=0) as tout:
@@ -115,12 +131,17 @@ def repack(package, replace, add=()):
                     if m.isfile() and m.name.endswith("/" + end):
                         data = new
                         m.size = len(new)
+                for end, mode in (modes or {}).items():
+                    if m.isfile() and m.name.endswith("/" + end):
+                        m.mode = mode
                 tout.addfile(m, io.BytesIO(data) if data is not None else None)
             for name, data in dict(add).items():
                 info = tarfile.TarInfo(name)
                 info.size = len(data)
                 info.mode = 0o644
                 tout.addfile(info, io.BytesIO(data))
+            for info, data in extra:
+                tout.addfile(info, io.BytesIO(data) if data is not None else None)
     else:
         with zipfile.ZipFile(package) as zin, zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED, compresslevel=1) as zout:
             for info in zin.infolist():
@@ -191,31 +212,41 @@ class Install:
         return dict(self.report(), code=code)
 
     def snapshot(self):
-        """every file of the install but update/ and the player's settings, by its SHA-256, and its folders"""
+        """every entry of the install but update/ (the launcher's own folder): a file by its SHA-256 and its mode
+        (Linux: its permission bits; Windows: its read-only mark), a link by where it leads (one that leads nowhere
+        too), and its folders, an empty one too. Nothing else left out: a version.txt.new of a player's or an earlier
+        attempt's is the install's too"""
         files, folders = {}, set()
         for p in self.game.rglob("*"):
             rel = p.relative_to(self.game).as_posix()
-            if rel == "update" or rel.startswith("update/") or rel.startswith("version.txt.new"):
+            if rel == "update" or rel.startswith("update/"):
                 continue
-            if p.is_dir():
+            if p.is_symlink():
+                files[rel] = "link " + os.readlink(p)
+            elif p.is_dir():
                 folders.add(rel)
             elif p.is_file():
-                files[rel] = file_sha(p)
+                st = p.stat()
+                mode = oct(stat.S_IMODE(st.st_mode)) if LINUX else ("ro" if st.st_file_attributes & 1 else "rw")
+                files[rel] = f"{file_sha(p)} {mode}"
         return files, folders
 
     def same_as(self, before, errors):
-        """the install byte for byte as in the snapshot before"""
+        """the install byte for byte as in the snapshot before (its files, their modes, its links and folders)"""
         files, folders = self.snapshot()
         changed = sorted(r for r in before[0] if files.get(r) != before[0][r])
         new = sorted(set(files) - set(before[0]))
         new_folders = sorted(folders - before[1])
+        gone_folders = sorted(before[1] - folders)
         if changed:
-            errors.append(f"not as before: {changed[:6]}")
+            errors.append(f"not as before (missing, changed or another mode): {changed[:6]}")
         if new:
             errors.append(f"left by the update: {new[:6]}")
         if new_folders:
             errors.append(f"folders left by the update: {new_folders[:6]}")
-        return not (changed or new or new_folders)
+        if gone_folders:
+            errors.append(f"folders that were there are gone: {gone_folders[:6]}")
+        return not (changed or new or new_folders or gone_folders)
 
     def untouched(self, errors, package_may_stay=False, window=False, more_allowed=()):
         """the install as it was: 1.0.0, its launcher, the player's files (but the settings file, which the window
@@ -233,21 +264,71 @@ class Install:
                 errors.append(f"{rel} changed")
         upd = self.game / "update"
         left = sorted(p.name for p in upd.iterdir()) if upd.is_dir() else []
-        # the install's lock (held only while a launcher works) and the backups stay
-        allowed = {"check.txt", "lock"} | set(more_allowed) | ({ASSET} if package_may_stay else set())
+        # the install's locks (held only while a launcher works) and the backups stay
+        allowed = {"check.txt", "lock", "place-lock"} | set(more_allowed) | ({ASSET} if package_may_stay else set())
         bad = [n for n in left if n not in allowed and not n.startswith("previous")]
         if bad:
             errors.append(f"left under update/: {bad}")
 
 
+class HeldLock:
+    """one of the install's lock files held by the test as a launcher holds it (Windows: opened with no sharing; Linux:
+    flock), until release"""
+
+    def __init__(self, path):
+        path.parent.mkdir(parents=True, exist_ok=True)
+        if LINUX:
+            import fcntl
+            self.fd = os.open(path, os.O_RDWR | os.O_CREAT, 0o666)
+            fcntl.flock(self.fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        else:
+            import ctypes
+            from ctypes import wintypes
+            self.k = ctypes.WinDLL("kernel32", use_last_error=True)
+            self.k.CreateFileW.restype = wintypes.HANDLE
+            self.k.CreateFileW.argtypes = [wintypes.LPCWSTR, wintypes.DWORD, wintypes.DWORD, wintypes.LPVOID,
+                                           wintypes.DWORD, wintypes.DWORD, wintypes.HANDLE]
+            self.k.CloseHandle.argtypes = [wintypes.HANDLE]
+            # GENERIC_READ | GENERIC_WRITE, no sharing, OPEN_ALWAYS
+            self.h = self.k.CreateFileW(str(path), 0xC0000000, 0, None, 4, 0x80, None)
+            if self.h in (None, ctypes.c_void_p(-1).value):
+                raise OSError(f"{path} not opened: error {ctypes.get_last_error()}")
+
+    def release(self):
+        if LINUX:
+            os.close(self.fd)
+        else:
+            self.k.CloseHandle(self.h)
+
+
+def game_pids(game):
+    """the game's programs running from this install (Castlevania, CastlevaniaEU): their pids"""
+    names = ("Castlevania", "CastlevaniaEU")
+    if LINUX:
+        out = []
+        for d in Path("/proc").iterdir():
+            try:
+                exe = os.readlink(d / "exe") if d.name.isdigit() else ""
+            except OSError:
+                continue
+            if exe.startswith(str(game)) and Path(exe).name in names:
+                out.append(int(d.name))
+        return out
+    r = subprocess.run(["powershell", "-NoProfile", "-Command",
+                        "Get-Process Castlevania,CastlevaniaEU -ErrorAction SilentlyContinue | "
+                        "ForEach-Object { \"$($_.Id)|$($_.Path)\" }"], capture_output=True, text=True)
+    return [int(pid) for pid, _, path in (line.strip().partition("|") for line in r.stdout.splitlines())
+            if pid.isdigit() and path.lower().startswith(str(game).lower())]
+
+
 class Window(launcher_test.Launcher):
     """the launcher's window with its update check on (launcher_test's turns it off), asked of the test's server"""
 
-    def __init__(self, inst, server_base):
+    def __init__(self, inst, server_base, more=None):
         self.pkg, self.out = inst.game, None
         self.state = inst.game / "launcher-state.json"
         self.state.unlink(missing_ok=True)
-        env = dict(inst.env(server_base), CV_LAUNCHER_STATE=str(self.state), XBE_BACKGROUND="1")
+        env = dict(inst.env(server_base, more), CV_LAUNCHER_STATE=str(self.state), XBE_BACKGROUND="1")
         if LINUX:
             env["DISPLAY"] = cvtest.display()
         self.proc = subprocess.Popen([str(inst.game / LAUNCHER)], cwd=inst.game, env=env, stdout=subprocess.DEVNULL,
@@ -312,12 +393,15 @@ def main():
     for stream in (sys.stdout, sys.stderr):
         if hasattr(stream, "reconfigure"):
             stream.reconfigure(encoding="utf-8", errors="replace")
-    valued = ("--only", "--launcher")
+    valued = ("--only", "--launcher", "--disc")
     args = [a for i, a in enumerate(sys.argv[1:], 1) if not a.startswith("--") and sys.argv[i - 1] not in valued]
     if len(args) != 1 or "--launcher" not in sys.argv:
         print(__doc__)
         return 2
     only = set(sys.argv[sys.argv.index("--only") + 1].split(",")) if "--only" in sys.argv else set()
+    disc_arg = sys.argv[sys.argv.index("--disc") + 1] if "--disc" in sys.argv else ""
+    if disc_arg and not Path(disc_arg).is_file():
+        disc_arg = ""
     package = Path(args[0]).resolve()
     test_launcher = Path(sys.argv[sys.argv.index("--launcher") + 1]).resolve()
     if not test_launcher.is_file():
@@ -345,7 +429,26 @@ def main():
     files = {"good-" + ASSET: good,
              "changed-" + ASSET: changed,
              "broken-" + ASSET: random.Random(38).randbytes(200000),
-             "incomplete-" + ASSET: archive({inner + "readme.txt": b"no launcher, no game\n"})}
+             "incomplete-" + ASSET: archive({inner + "readme.txt": b"no launcher, no game\n"}),
+             # round 4: a package bringing a file into mods, the player's translations' folder (never touched)
+             "mods-" + ASSET: repack(package, {LAUNCHER: inst.test},
+                                     add={inner + "mods/PTBR-PS2/words.txt": b"the package's, never placed\n"})}
+    if LINUX:
+        def entry(name, kind, mode, target=""):
+            info = tarfile.TarInfo(inner + name)
+            info.type, info.mode, info.linkname = kind, mode, target
+            return info
+        locked_data = b"in a locked folder"
+        locked_file = entry("zz-locked/inner.txt", tarfile.REGTYPE, 0o644)
+        locked_file.size = len(locked_data)
+        # a folder of mode 000 (tar sets the mode once the file in it is out): the placement cannot read it
+        files["locked-" + ASSET] = repack(package, {LAUNCHER: inst.test}, extra=[
+            (entry("zz-locked", tarfile.DIRTYPE, 0o000), None), (locked_file, locked_data)])
+        # a link among the package's files (to another of them): not the port's
+        files["linked-" + ASSET] = repack(package, {LAUNCHER: inst.test}, add={inner + "readme-38.txt": b"a file\n"},
+                                          extra=[(entry("zz-link.txt", tarfile.SYMTYPE, 0o777, "readme-38.txt"), None)])
+        # the two programs without their x bits
+        files["noexec-" + ASSET] = repack(package, {LAUNCHER: inst.test}, modes={LAUNCHER: 0o644, "Castlevania": 0o644})
     if not only or "closed-unpack" in only:
         # a whole package (the launcher and the game in it) that unpacks slowly: a finished unpack could be placed
         game_exe = "Castlevania" + cvtest.EXE
@@ -398,14 +501,14 @@ def main():
         else:
             notes.append("an update after it went through")
 
-    def failing(kind, sentence_has, package_may_stay=False, after=False):
+    def failing(kind, sentence_has, package_may_stay=False, after=False, more_allowed=()):
         def check(r, errors, notes):
             notes.append(f"exit {r['code']}, {r['state']}, {r['kind']} {r['error']}: \"{r['sentence']}\"")
             if r["code"] == 0 or r["state"] != "failed" or r["kind"] != kind:
                 errors.append(f"{kind} wanted")
             if sentence_has not in r["sentence"]:
                 errors.append(f"the sentence does not say \"{sentence_has}\"")
-            inst.untouched(errors, package_may_stay)
+            inst.untouched(errors, package_may_stay, more_allowed=more_allowed)
             if after and not errors:
                 updates_after(errors, notes)
         return check
@@ -494,46 +597,117 @@ def main():
 
     case("place", "the placement failing halfway: \"place\", the install byte for byte as before", place)
 
+    # the version file's close made to fail as on a full disk (CV_TEST_VERSION_FAILS, the test launcher's), every file
+    # of the package placed by then: the whole update taken back
+    version_fails = {"CV_TEST_VERSION_FAILS": "1"}
+
     def version_fail(errors, notes):
-        # version.txt is written beside (version.txt.new) and renamed over it: made impossible here (a folder of that
-        # name with a file in it), the whole update is taken back
+        # version.txt's new text is written beside under a name of the attempt's own and renamed over it. A
+        # version.txt.new of a player's (or of an earlier build's attempt) is not the attempt's: it stays (through
+        # 1.15.1's first build it was deleted, and overwritten)
+        theirs = inst.game / "version.txt.new"
+        theirs.write_bytes(b"a player's file named version.txt.new\n")
         before = inst.snapshot()
+        try:
+            serve("changed-" + ASSET)
+            failing("place", "could not place its files", package_may_stay=True)(
+                inst.apply(server.base, more=version_fails), errors, notes)
+            if inst.same_as(before, errors):  # compared before the test's own file is removed
+                notes.append("the install byte for byte as before, a player's version.txt.new as it was")
+        finally:
+            theirs.unlink(missing_ok=True)
+
+    case("version-fail", "version.txt not written (its close fails): \"place\", the install byte for byte as before, a "
+         "version.txt.new that was there kept", version_fail)
+
+    def kept_entries(errors, notes):
+        # round 4 (must fix 3): what was there before the update stays, the roll-back puts back what it moved and
+        # removes only what it made. A link that leads nowhere where the package brings a file (Linux) is an entry:
+        # moved aside and put back (through 1.15.1's first build it was taken for nothing and lost); an empty folder
+        # where the package brings files in a folder below it stays. version.txt.new a folder with a file in it too
+        # (round 3's way to fail the version step, which the earlier launchers took): the attempt's own name is another
+        planted = []
+        if LINUX:
+            link = inst.game / Path(nested_rel).parent / "new-beside.txt"
+            link.unlink(missing_ok=True)  # (left by an earlier case's update that went through)
+            link.symlink_to("nowhere-38")
+            planted.append(link)
+            notes.append(f"{link.relative_to(inst.game).as_posix()}: a link that leads nowhere")
+        empty = inst.game / "newfolder"
+        shutil.rmtree(empty, ignore_errors=True)  # (left by an earlier case's update that went through)
+        empty.mkdir()
         blocker = inst.game / "version.txt.new"
         blocker.mkdir()
         (blocker / "keep").write_bytes(b"x")
+        before = inst.snapshot()
         try:
             serve("changed-" + ASSET)
-            failing("place", "could not place its files", package_may_stay=True)(inst.apply(server.base), errors, notes)
+            failing("place", "could not place its files", package_may_stay=True)(
+                inst.apply(server.base, more=version_fails), errors, notes)
+            if inst.same_as(before, errors):  # compared before the test's own entries are removed
+                notes.append("the install byte for byte as before, " + ("its link, " if LINUX else "") +
+                             "its empty folder and version.txt.new folder there")
         finally:
+            for p in planted:
+                p.unlink(missing_ok=True)
+            shutil.rmtree(empty, ignore_errors=True)
             shutil.rmtree(blocker, ignore_errors=True)
-        if inst.same_as(before, errors):
-            notes.append("the install byte for byte as before")
 
-    case("version-fail", "version.txt not written: \"place\", the install byte for byte as before", version_fail)
+    case("kept-entries", "a link that leads nowhere, an empty folder, a version.txt.new folder: each as it was after "
+         "the roll-back", kept_entries)
+
+    def walk_fails(errors, notes):
+        # round 4 (must fix 1): a folder of the unpacked package that cannot be read during the placement fails it,
+        # taken back (through 1.15.1's first build the walk ended there as if it were done and the release's tag was
+        # written over a part of its files). Linux: the package has a folder of mode 000 (tar sets it once its file is
+        # in); Windows, where a test cannot make one so during the placement: CV_TEST_WALK_FAILS (the test launcher's)
+        before = inst.snapshot()
+        more = {} if LINUX else {"CV_TEST_WALK_FAILS": "1"}
+        serve(("locked-" if LINUX else "changed-") + ASSET)
+        try:
+            r = inst.apply(server.base, more=more)
+            # (Linux: the unpacked folder with its locked folder may stay: the launcher cannot remove what it cannot
+            # read, and the next update makes it fresh or says it cannot)
+            failing("place", "could not place its files", package_may_stay=True,
+                    more_allowed=("unpacked",) if LINUX else ())(r, errors, notes)
+            if inst.same_as(before, errors):
+                notes.append("the install byte for byte as before, version.txt 1.0.0")
+        finally:
+            # the unpacked folder the launcher could not remove (its locked folder), opened and removed
+            locked = inst.game / "update" / "unpacked"
+            for dirpath, dirnames, _ in os.walk(locked):
+                for d in dirnames:
+                    try:
+                        os.chmod(os.path.join(dirpath, d), 0o755)
+                    except OSError:
+                        pass
+            shutil.rmtree(locked, ignore_errors=True)
+
+    case("walk-fails", "a staged folder that cannot be read during the placement: \"place\", the install byte for byte "
+         "as before", walk_fails)
 
     def undo_fails(errors, notes):
-        # the roll-back itself made to fail (the test launcher's CV_TEST_UNDO_FAILS): the sentence says so and where
-        # the files from before are, and they are there
+        # the roll-back itself made to fail (the test launcher's CV_TEST_UNDO_FAILS): the sentence says the update is
+        # not installed, that not everything was put back, where to look, and the number of the step that failed last
+        # (the roll-back's, 13: access denied), never "nothing changed"; and the files not put back are there
         before = inst.snapshot()
-        blocker = inst.game / "version.txt.new"
-        blocker.mkdir()
-        (blocker / "keep").write_bytes(b"x")
-        try:
-            serve("changed-" + ASSET)
-            r = inst.apply(server.base, more={"CV_TEST_UNDO_FAILS": "1"})
-        finally:
-            shutil.rmtree(blocker, ignore_errors=True)
+        serve("changed-" + ASSET)
+        r = inst.apply(server.base, more=dict(version_fails, CV_TEST_UNDO_FAILS="1"))
         notes.append(f"exit {r['code']}, {r['state']}, {r['kind']} {r['error']}: \"{r['sentence']}\"")
         if r["code"] == 0 or r["kind"] != "rollback":
             errors.append("rollback wanted")
         if ROLLBACK_WHERE not in r["sentence"] or "nothing changed" in r["sentence"]:
-            errors.append(f"the sentence does not say where the files from before are ({ROLLBACK_WHERE})")
+            errors.append(f"the sentence does not say where to look ({ROLLBACK_WHERE})")
+        if "not installed" not in r["sentence"] or "not all" not in r["sentence"]:
+            errors.append("the sentence does not say the update is not installed and not everything was put back")
+        if "(error 13)" not in r["sentence"]:
+            errors.append("the number said is not the roll-back's own failure's (13)")
         files, _ = inst.snapshot()
         missing = sorted(rel for rel in before[0] if files.get(rel) != before[0][rel])
         previous = inst.game / "update" / "previous"
         for rel in missing:
             kept = previous / rel
-            if not kept.is_file() or file_sha(kept) != before[0][rel]:
+            if not kept.is_file() or file_sha(kept) != before[0][rel].split()[0]:
                 errors.append(f"{rel} is neither in place nor in update/previous")
             else:
                 notes.append(f"{rel} not put back: in update/previous, whole")
@@ -543,7 +717,7 @@ def main():
         if not (inst.game / "update" / "placing").exists():
             errors.append("update/placing gone: the next update would delete the backup")
 
-    case("undo-fails", "the roll-back failing too: \"rollback\", the files from before in update/previous", undo_fails)
+    case("undo-fails", "the roll-back failing too: \"rollback\", what was not put back in update/previous", undo_fails)
 
     def kept_backup(errors, notes):
         # the attempt before ended neither placed nor undone (update/placing there): its backup kept as previous-1
@@ -601,9 +775,182 @@ def main():
 
     case("game-running", "the game running: \"Close the game before updating\", nothing placed", game_running)
 
-    def two_launchers(killed):
-        # item 4 of the second review: one launcher at a time on an install. The first's download slowed (4 MiB/s)
+    def place_held(errors, notes):
+        # round 4 (S2): another window's Play holds update/place-lock for the moment its game takes to start: the
+        # updater waits a few seconds for it, then says to close the game, nothing placed (through 1.15.1's first
+        # build a game could start after the updater's last look for it)
+        held = HeldLock(inst.game / "update" / "place-lock")
+        try:
+            serve("good-" + ASSET)
+            started = time.time()
+            failing("game-open", "Close the game", package_may_stay=True)(inst.apply(server.base), errors, notes)
+            notes.append(f"{round(time.time() - started, 1)} s")
+        finally:
+            held.release()
+
+    case("place-held", "a Play holding the placement's lock: \"Close the game before updating\", nothing placed",
+         place_held)
+
+    def game_readonly(errors, notes):
+        # round 4 (S2), Windows: a read-only Castlevania.exe is not the game running (its probe's write open is denied,
+        # not a sharing violation): its own outcome with its error, not "Close the game"
+        exe = inst.game / "Castlevania.exe"
+        exe.chmod(stat.S_IREAD)
+        try:
+            serve("good-" + ASSET)
+            r = inst.apply(server.base)
+            failing("place", "could not place its files", package_may_stay=True)(r, errors, notes)
+            if "(error 5)" not in r["sentence"]:
+                errors.append("the sentence does not give the probe's error (5, access denied)")
+        finally:
+            exe.chmod(stat.S_IREAD | stat.S_IWRITE)
+
+    if not LINUX:
+        case("game-readonly", "a read-only Castlevania.exe: \"place\" with its error, not \"Close the game\"",
+             game_readonly)
+
+    def play_placing(errors, notes):
+        # round 4 (S2): Play in a window while an update is being placed on the install (its update/place-lock held
+        # here, as the updater holds it): refused, another window busy, no game started (through 1.15.1's first
+        # build Play stayed on and started the game whatever the updater was doing). A copy of the game linked into
+        # assets (the suite's USA disc); CV_NO_PREPARE: no shaders prepared first
+        disc = Path(disc_arg)
+        dst = inst.game / "assets" / disc.name
+        made = False
+        if not dst.exists():
+            try:
+                if LINUX:
+                    dst.symlink_to(disc)
+                else:
+                    os.link(disc, dst)
+                made = True
+            except OSError as e:
+                errors.append(f"the disc could not be linked into assets: {e}")
+                return
+        held = HeldLock(inst.game / "update" / "place-lock")
+        la = None
+        try:
+            serve("good-" + ASSET)
+            la = Window(inst, server.base, {"CV_NO_PREPARE": "1"})
+            if not la.control("play", 30) or not la.click("play"):
+                errors.append(f"no Play button ({sorted(la.read().get('controls', {}))[:12]})")
+                return
+            if launcher_test.wait(lambda: any(BUSY in t for t in la.read().get("texts", [])), 15):
+                notes.append("Play refused: another window busy")
+            else:
+                errors.append(f"Play's note never said \"{BUSY}\" ({la.read().get('texts', [])[:8]})")
+            time.sleep(2)
+            if game_pids(inst.game):
+                errors.append("the game was started while an update was being placed")
+        finally:
+            held.release()
+            if la is not None and la.proc.poll() is None:
+                la.close()
+            for pid in game_pids(inst.game):
+                launcher_test.end_family(pid)
+            if made:
+                dst.unlink(missing_ok=True)
+            (inst.game / "castlevania.toml").write_bytes(inst.mine["castlevania.toml"])
+
+    if disc_arg:
+        case("play-placing", "Play while an update is being placed: refused, no game started", play_placing)
+
+    def window_open(errors, notes):
+        # round 4 (S1): a window left open across another launcher's update of the same install, its Update then
+        # pressed: the release is in place already, so nothing is downloaded or placed again (through 1.15.1's first
+        # build it was installed again over itself and the backup of the release before, in update/previous, lost)
+        serve("good-" + ASSET)
+        la = Window(inst, server.base)
+        try:
+            if not la.control("update.apply", 30):
+                errors.append(f"no Update button ({sorted(la.read().get('controls', {}))[:12]})")
+                return
+            r = inst.apply(server.base)  # another launcher's update meanwhile
+            if r["code"] != 0 or r["state"] != "restart":
+                errors.append(f"the other launcher's update did not go through ({r})")
+                return
+            backup = inst.game / "update" / "previous" / "version.txt"
+            kept = backup.read_bytes() if backup.exists() else b""
+            asked = len(server.requests("good-" + ASSET))
+            la.click("update.apply")
+            if launcher_test.wait(lambda: any(f"Up to date ({TAG})" in s for s in la.statuses()), 30):
+                notes.append(f"the window says up to date ({TAG})")
+            else:
+                errors.append(f"the window did not say up to date ({la.statuses()[:8]})")
+            time.sleep(2)
+            if len(server.requests("good-" + ASSET)) != asked:
+                errors.append("the window downloaded the release again")
+            if (backup.read_bytes() if backup.exists() else b"") != kept:
+                errors.append("update/previous no longer holds the release from before (put in place again)")
+            else:
+                notes.append("update/previous still the release from before")
+        finally:
+            if la.proc.poll() is None:
+                la.close()
+            for pid, _ in launcher_paths(inst.game):  # (a launcher that updated again restarted itself)
+                launcher_test.end_family(pid)
+            # the settings as the test made them (the window saves its own): the cases after compare them
+            (inst.game / "castlevania.toml").write_bytes(inst.mine["castlevania.toml"])
+
+    case("window-open", "a window left open across another's update: its Update says up to date, nothing downloaded",
+         window_open)
+
+    def staged_link(errors, notes):
+        # round 4 (S8), Linux: a link among the package's files is refused, nothing placed (through 1.15.1's first
+        # build it was placed, under the name of the file it leads to)
+        before = inst.snapshot()
+        serve("linked-" + ASSET)
+        failing("place", "could not place its files", package_may_stay=True)(inst.apply(server.base), errors, notes)
+        if inst.same_as(before, errors):
+            notes.append("the install byte for byte as before")
+
+    def not_executable(errors, notes):
+        # round 4 (S8), Linux: a package whose launcher and game are not programs that run (no x bits): "package",
+        # nothing moved (through 1.15.1's first build it was placed, and its launcher then did not start)
+        before = inst.snapshot()
+        serve("noexec-" + ASSET)
+        failing("package", "incomplete", package_may_stay=True)(inst.apply(server.base), errors, notes)
+        if inst.same_as(before, errors):
+            notes.append("the install byte for byte as before")
+
+    if LINUX:
+        case("staged-link", "a link among the package's files: refused, nothing placed", staged_link)
+        case("not-executable", "the package's programs without x bits: \"package\", nothing moved", not_executable)
+
+    def mods_kept(errors, notes):
+        # round 4 (S8): mods, the player's translations' folder, is never touched by an update, whatever the package
+        mine = inst.game / "mods" / "PTBR-PS2" / "words.txt"
+        mine.parent.mkdir(parents=True, exist_ok=True)
+        mine.write_bytes(b"the player's own translation\n")
+        try:
+            serve("mods-" + ASSET)
+            r = inst.apply(server.base)
+            notes.append(f"exit {r['code']}, {r['state']}")
+            if r["code"] != 0 or r["state"] != "restart":
+                errors.append(f"the update did not go through ({r})")
+            if mine.read_bytes() != b"the player's own translation\n":
+                errors.append("the player's mods file was replaced by the package's")
+            elif sorted(p.name for p in mine.parent.iterdir()) != ["words.txt"]:
+                errors.append(f"files put into mods: {sorted(p.name for p in mine.parent.iterdir())}")
+            else:
+                notes.append("mods as it was")
+        finally:
+            shutil.rmtree(inst.game / "mods", ignore_errors=True)
+
+    case("mods-kept", "a package bringing a file into mods: the player's mods as they were", mods_kept)
+
+    def two_launchers(killed, readonly=False):
+        # item 4 of the second review: one launcher at a time on an install. The first's download slowed (4 MiB/s).
+        # readonly (round 4, must fix 2): update/lock read-only for this user (as another user's, or a copied install's
+        # can be): the launchers lock it opened for reading and still exclude each other (through 1.15.1's first build
+        # such a file let both go ahead)
         def run(errors, notes):
+            lock = inst.game / "update" / "lock"
+            if readonly:
+                lock.parent.mkdir(parents=True, exist_ok=True)
+                lock.touch()
+                lock.chmod(0o444 if LINUX else stat.S_IREAD)
+                notes.append("update/lock read-only")
             serve("good-" + ASSET, "slow4096")
             first = inst.start_apply(server.base)
             try:
@@ -646,12 +993,34 @@ def main():
                     first.kill()
                     first.wait(timeout=10)
                 kill_tools(server.base)
+                if readonly and lock.exists():
+                    lock.chmod(0o666 if LINUX else stat.S_IREAD | stat.S_IWRITE)
         return run
 
     case("two-launchers", "a second launcher's update while the first downloads: \"busy\", nothing asked; the first's "
          "update whole", two_launchers(False))
     case("two-launchers-killed", "the first launcher killed during its download: the second's update goes through",
          two_launchers(True))
+    case("two-launchers-readonly", "update/lock read-only: the second launcher still refused as busy while the first "
+         "downloads, the first's update whole", two_launchers(False, readonly=True))
+
+    def lock_shared(errors, notes):
+        # round 4 (must fix 2), Linux: the lock file a launcher makes is readable and writable for every user of the
+        # install (through 1.15.1's first build its maker's 0644 kept the others to a lock they could not open)
+        lock = inst.game / "update" / "lock"
+        lock.unlink(missing_ok=True)
+        serve("good-" + ASSET)
+        r = inst.apply(server.base)
+        mode = stat.S_IMODE(lock.stat().st_mode) if lock.exists() else None
+        umask = os.umask(0)
+        os.umask(umask)
+        notes.append(f"exit {r['code']}, {r['state']}; update/lock {oct(mode) if mode is not None else 'not made'} "
+                     f"(umask {oct(umask)})")
+        if mode != 0o666:
+            errors.append("update/lock is not readable and writable for every user (0666)")
+
+    if LINUX:
+        case("lock-shared", "the lock file made for every user of the install (0666)", lock_shared)
 
     def bypass(errors, notes):
         serve("good-" + ASSET)

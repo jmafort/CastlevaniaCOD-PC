@@ -1272,9 +1272,12 @@ def tests():
         # and during the unpack: each step's own sentence, the install untouched and able to update after. Round 3:
         # CV_UPDATE_FROM is the test launcher's alone (the build's CastlevaniaLauncherTest, put in the test's install;
         # the package's own launcher asks the server nothing), the placement taken back byte for byte, two launchers,
-        # the lookup's close, https on every hop (Linux)
+        # the lookup's close, https on every hop (Linux). Round 4: a staged folder that cannot be read, a read-only lock,
+        # the roll-back removing only its own, a window left open across another's update, Play while files are placed
+        # (with the USA disc, when there is one: --disc), links and x bits in a package, mods never touched
         {"name": "update-fail", "cmd": [str(HERE / "update_fail_test.py"), pkgs, "--launcher",
-                                        str(dev_build() / ("CastlevaniaLauncherTest" + ("" if LINUX else ".exe")))],
+                                        str(dev_build() / ("CastlevaniaLauncherTest" + ("" if LINUX else ".exe")))]
+         + (["--disc", str(d["usa"])] if "usa" in d else []),
          "needs": ["package"]},
         # 1.15.1 (issue 38): the launcher's own downloads against the test's server on 127.0.0.1 (cut, reset, statuses,
         # a redirect, to another host too, no Range, a file changed between two requests, a trickle, no connection, a

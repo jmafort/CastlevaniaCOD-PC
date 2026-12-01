@@ -75,8 +75,8 @@ ENGLISH = {
     "busy": "Another launcher window is busy with this: wait for it to finish.",
     "refused": "The download was refused: its address is not allowed.",
     "no-start": "curl or wget, which download it, could not be started (error {}).",
-    "rollback": ("The update stopped halfway (error {}): your old files are in update/previous." if LINUX
-                 else "The update stopped halfway (error {}): your old files are in update\\previous."),
+    "rollback": ("Update not installed; not all was put back (error {}): see update/previous." if LINUX
+                 else "Update not installed; not all was put back (error {}): see update\\previous."),
 }
 # the sidebar's note: every failure (status twice: a 503 says "try again later", a 404 does not)
 NOTE_KINDS = (("connect", 12345), ("status", 503), ("status", 404), ("cut", 12345), ("disk-full", 112),
