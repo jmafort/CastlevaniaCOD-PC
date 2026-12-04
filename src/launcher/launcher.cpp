@@ -996,10 +996,15 @@ uint32_t GameLanguageFor(const std::string& launcher) {
 // driver, Play runs the game with --prepare-shaders first, which makes them all on every core and ends, so no room's
 // first frame waits for one (each took 10-25 ms, a hitch). Its progress is in cache/shaders/prepare.txt
 #ifdef _WIN32
+// start run unless an update is being put in place on this install (PlaceLock, below: held while start runs); false,
+// start not run, when another launcher places files
+bool UnlessPlacing(const std::function<void()>& start);
+
 struct Prepare {
     std::atomic<bool> running{false};
     std::atomic<uint32_t> done{0}, total{0};
     std::atomic<bool> skip{false};
+    std::atomic<bool> busy{false};  // the last Start's: not started, an update was being put in place
     std::thread worker;
 
     static fs::path CacheDir() {
@@ -1029,13 +1034,22 @@ struct Prepare {
         if (worker.joinable()) worker.join();
         running = true;
         skip = false;
+        busy = false;
         done = total = 0;
         worker = std::thread([this, exe] {
             std::wstring cmd = L"\"" + exe.wstring() + L"\" --prepare-shaders";
             STARTUPINFOW si{sizeof(si)};
             PROCESS_INFORMATION pi{};
-            if (!CreateProcessW(exe.c_str(), cmd.data(), nullptr, nullptr, FALSE, CREATE_NO_WINDOW | BELOW_NORMAL_PRIORITY_CLASS,
-                                nullptr, exe.parent_path().c_str(), &si, &pi)) {
+            // the game's program not started while another launcher places an update's files, as Play's own start
+            // (through 1.15.1's first build this start went ahead whatever the update did)
+            bool started = false;
+            if (!UnlessPlacing([&] {
+                    started = CreateProcessW(exe.c_str(), cmd.data(), nullptr, nullptr, FALSE,
+                                          CREATE_NO_WINDOW | BELOW_NORMAL_PRIORITY_CLASS, nullptr,
+                                          exe.parent_path().c_str(), &si, &pi) != FALSE;
+                }))
+                busy = true;
+            if (!started) {
                 running = false;
                 return;
             }
@@ -1075,6 +1089,7 @@ struct Prepare {
     std::atomic<bool> running{false};
     std::atomic<uint32_t> done{0}, total{0};
     std::atomic<bool> skip{false};
+    std::atomic<bool> busy{false};
     static bool Needed(const Gpu&) { return false; }
     void Start(const fs::path&) {}
     float Fraction() const { return 0.0f; }
@@ -1548,6 +1563,45 @@ bool Present(const fs::path& p, std::error_code& ec) {
     return !ec;
 }
 
+// What an update put at a name (a file it moved or copied into place): its size, its write time and, for a file of 1 MiB
+// or less, a hash of its bytes. The roll-back moves away or removes an entry only while it is still that one: a file a
+// player or the game put at that name meanwhile stays (through 1.15.1's first build it was deleted with the update's)
+struct Put {
+    bool ok = false;  // a regular file, all of it read
+    uint64_t size = 0;
+    fs::file_time_type time{};
+    bool hashed = false;
+    uint64_t hash = 0;
+    bool operator==(const Put& o) const {
+        return ok && o.ok && size == o.size && time == o.time && hashed == o.hashed && hash == o.hash;
+    }
+};
+
+Put WhatIsAt(const fs::path& p) {
+    Put w;
+    std::error_code ec;
+    fs::file_status s = fs::symlink_status(p, ec);
+    if (ec || !fs::is_regular_file(s)) return w;
+    w.size = fs::file_size(p, ec);
+    if (!ec) w.time = fs::last_write_time(p, ec);
+    if (ec) return w;
+    if (w.size <= (1u << 20)) {
+        std::ifstream f(p, std::ios::binary);
+        uint64_t h = 1469598103934665603ull, n = 0;  // FNV-1a
+        char buf[65536];
+        while (f) {
+            f.read(buf, sizeof(buf));
+            for (std::streamsize i = 0; i < f.gcount(); i++) h = (h ^ uint8_t(buf[i])) * 1099511628211ull;
+            n += uint64_t(f.gcount());
+        }
+        if (!f.eof() || n != w.size) return w;
+        w.hashed = true;
+        w.hash = h;
+    }
+    w.ok = true;
+    return w;
+}
+
 // what PutInPlace did: 0, or the failing step's error code; and, on a failure, whether everything was put back as it
 // was (false: the files from before are in previous, and the attempt's mark is kept)
 struct Placed {
@@ -1593,10 +1647,11 @@ Placed PutInPlace(const fs::path& from, const fs::path& game, const fs::path& pr
         fs::path rel;
         bool had = false;     // an entry was there (a link that leads nowhere too): moved into previous
         bool placed = false;  // the update's file took its name
+        Put put;              // what it was once there
     };
     std::vector<Step> steps;
-    std::vector<fs::path> made;    // the folders the update made in the game's folder, in the order made
-    std::vector<fs::path> copied;  // the files it copied there (the assets and textures folders' notes)
+    std::vector<fs::path> made;  // the folders the update made in the game's folder, in the order made
+    std::vector<std::pair<fs::path, Put>> copied;  // the files it copied there (the assets and textures folders' notes)
     const std::error_code odd = std::make_error_code(std::errc::invalid_argument);
     // a folder made, and noted, only when it was not there (one that appeared meanwhile is not the update's)
     auto new_folder = [&](const fs::path& dir) {
@@ -1675,6 +1730,7 @@ Placed PutInPlace(const fs::path& from, const fs::path& game, const fs::path& pr
                     break;
                 }
                 steps.back().placed = true;
+                steps.back().put = WhatIsAt(target);
             }
         } else if (!fs::is_directory(st)) {
             fail(odd);
@@ -1701,7 +1757,7 @@ Placed PutInPlace(const fs::path& from, const fs::path& game, const fs::path& pr
                 e = new_folder(to);
             } else if (fs::is_regular_file(s)) {
                 fs::copy_file(w->path(), to, fs::copy_options::none, e);
-                if (!e) copied.push_back(to);
+                if (!e) copied.push_back({to, WhatIsAt(to)});
             } else {
                 e = odd;
             }
@@ -1719,6 +1775,16 @@ Placed PutInPlace(const fs::path& from, const fs::path& game, const fs::path& pr
             }
         }
     }
+#ifdef CV_LAUNCHER_TEST
+    // CV_TEST_PLACE_WAIT=<file> (the test launcher alone, tools/cvtest/update_fail_test.py's note-replaced): once the
+    // files and notes are placed, <file> is made and the placement waits while it is there (2 minutes at most), so that
+    // the test can change what the update put in place as a player would, before a later step fails
+    if (const char* w = std::getenv("CV_TEST_PLACE_WAIT"); w && *w && !failed && !WriteWhole(fs::path(w), "placed\n")) {
+        std::error_code e;
+        for (int t = 0; t < 1200 && fs::exists(fs::path(w), e); t++)
+            std::this_thread::sleep_for(std::chrono::milliseconds(100));
+    }
+#endif
     fs::path fresh;  // this attempt's own new version file (WriteNew): renamed over version.txt, else removed
     if (!failed) {
         int e = WriteNew(game / kVersionFile, tag + "\n", fresh);
@@ -1740,22 +1806,29 @@ Placed PutInPlace(const fs::path& from, const fs::path& game, const fs::path& pr
     }
     // back as it was, the last step first: what this attempt made removed (its version file, the notes it copied), the
     // update's files back into from, the ones from before back to their names, then the folders it made, each only
-    // while empty: nothing that was there before, nor anything a player or the game put there meanwhile, is deleted.
-    // When a step of this fails, what the player is told is that error (the last one)
+    // while empty and still a folder: nothing that was there before, nor anything a player or the game put there
+    // meanwhile, is deleted. A file the update put at a name that is no longer what it put there (WhatIsAt) stays where
+    // it is, the one from before with it in previous, and that is a roll-back not whole ("not everything was put back",
+    // never "nothing changed"). When a step of this fails, what the player is told is that error (the last one)
     bool undone = true;
     int last = 0;
     auto undo_failed = [&](const std::error_code& e) {
         undone = false;
         last = e.value() ? e.value() : 1;
     };
+    const std::error_code changed = std::make_error_code(std::errc::file_exists);
     if (!fresh.empty()) {
         std::error_code e;
         fs::remove(fresh, e);
         if (e) undo_failed(e);
     }
     for (auto f = copied.rbegin(); f != copied.rend(); ++f) {
+        if (!(WhatIsAt(f->first) == f->second)) {
+            undo_failed(changed);  // another file at its name now: kept
+            continue;
+        }
         std::error_code e;
-        fs::remove(*f, e);
+        fs::remove(f->first, e);
         if (e) undo_failed(e);
     }
 #ifdef CV_LAUNCHER_TEST
@@ -1768,6 +1841,10 @@ Placed PutInPlace(const fs::path& from, const fs::path& game, const fs::path& pr
     for (auto s = steps.rbegin(); s != steps.rend(); ++s) {
         fs::path target = game / s->rel;
         if (s->placed) {
+            if (!(WhatIsAt(target) == s->put)) {
+                undo_failed(changed);  // another file at its name now: kept, the one from before stays in previous
+                continue;
+            }
             std::error_code e;
             fs::create_directories((from / s->rel).parent_path(), e);
             fs::rename(target, from / s->rel, e);
@@ -1783,13 +1860,17 @@ Placed PutInPlace(const fs::path& from, const fs::path& game, const fs::path& pr
         if (s->had) {
             std::error_code e;
             if (test_undo_fails && undone) e = std::make_error_code(std::errc::permission_denied);
-            else fs::rename(previous / s->rel, target, e);
+            else if (Present(target, e)) e = changed;  // something at its name meanwhile: not replaced
+            else if (!e) fs::rename(previous / s->rel, target, e);
             if (e) undo_failed(e);
         }
     }
     for (auto d = made.rbegin(); d != made.rend(); ++d) {
         std::error_code e;
-        fs::remove(*d, e);  // a folder alone, and only while empty
+        fs::file_status st = fs::symlink_status(*d, e);
+        if (st.type() == fs::file_type::not_found) continue;  // gone already
+        if (!e && !fs::is_directory(st)) e = changed;  // no longer a folder: what is there now stays
+        if (!e) fs::remove(*d, e);  // a folder alone, and only while empty
         if (e) undo_failed(e);
     }
     std::error_code ignore;
@@ -2152,12 +2233,16 @@ struct Cancel {
 
 // A lock file of the install's (update/lock, update/place-lock) taken by this process, without waiting: Held (this
 // process owns it until Release, or until it ends however it ends: no lock is ever left behind by a crash), Busy
-// (another process holds it), or None (no lock can be had here: error says why). Windows: an exclusive open (no
-// sharing, which every other open meets, a reading one too); Linux: flock, which works on a file opened for reading as
-// well. A lock file this user may not write (read-only, another user's) is opened for reading and locked so: through
-// 1.15.1's first build such a file let a second launcher go ahead as if it held the install. On Linux the file is made
-// readable and writable for every user of the install when it is made (a shared install's first user's 0644 kept the
-// others out of it)
+// (another launcher holds it), or None (no lock can be had here: error says why). The file is opened shared and locked
+// by the system's lock: Windows, every sharing allowed (an antivirus, a backup or a sync program that reads it changes
+// nothing) and a non-blocking exclusive LockFileEx of its first byte; Linux, opened without waiting (O_NONBLOCK: a FIFO
+// there never holds Play), a regular file or nothing (fstat), and flock, which works on a file opened for reading as
+// well. Only that lock refused (ERROR_LOCK_VIOLATION, EWOULDBLOCK) is Busy: whatever else happens (the file cannot be
+// opened, is not a file, is held by another program, the file system has no locks) is None, and the caller goes on as
+// 1.15.0 did, so a lock is never what keeps a player from playing (through 1.15.1's first build an exclusive open met
+// any program reading the file, and Play was refused for as long as it read). A lock file this user may not write
+// (read-only, another user's) is opened for reading and locked so. On Linux the file is made readable and writable for
+// every user of the install when it is made (a shared install's first user's 0644 kept the others out of it)
 enum class Lock { Held, Busy, None };
 #ifdef _WIN32
 using LockHandle = HANDLE;
@@ -2173,30 +2258,42 @@ Lock TakeLock(const fs::path& file, LockHandle& out, int& error) {
     std::error_code ec;
     fs::create_directories(file.parent_path(), ec);
 #ifdef _WIN32
-    auto busy = [](DWORD e) { return e == ERROR_SHARING_VIOLATION || e == ERROR_LOCK_VIOLATION; };
-    HANDLE h = CreateFileW(file.c_str(), GENERIC_READ | GENERIC_WRITE, 0, nullptr, OPEN_ALWAYS, FILE_ATTRIBUTE_NORMAL,
-                           nullptr);
+    const DWORD share = FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE;
+    HANDLE h = CreateFileW(file.c_str(), GENERIC_READ | GENERIC_WRITE, share, nullptr, OPEN_ALWAYS,
+                           FILE_ATTRIBUTE_NORMAL, nullptr);
     if (h == INVALID_HANDLE_VALUE) {
         DWORD e = GetLastError();
-        if (busy(e)) return Lock::Busy;
-        h = CreateFileW(file.c_str(), GENERIC_READ, 0, nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+        h = CreateFileW(file.c_str(), GENERIC_READ, share, nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
         if (h == INVALID_HANDLE_VALUE) {
-            DWORD e2 = GetLastError();
-            if (busy(e2)) return Lock::Busy;
-            error = int(e);
+            error = int(e);  // (a sharing violation too: another program's open, not a launcher's)
             return Lock::None;
         }
     }
+    OVERLAPPED at{};
+    if (!LockFileEx(h, LOCKFILE_EXCLUSIVE_LOCK | LOCKFILE_FAIL_IMMEDIATELY, 0, 1, 0, &at)) {
+        DWORD e = GetLastError();
+        CloseHandle(h);
+        if (e == ERROR_LOCK_VIOLATION || e == ERROR_IO_PENDING) return Lock::Busy;
+        error = int(e);
+        return Lock::None;
+    }
 #else
-    int h = open(file.c_str(), O_RDWR | O_CREAT | O_EXCL | O_CLOEXEC, 0666);
+    int h = open(file.c_str(), O_RDWR | O_CREAT | O_EXCL | O_CLOEXEC | O_NONBLOCK, 0666);
     if (h >= 0) {
         fchmod(h, 0666);  // the umask aside: every user of the install may open it for writing too
     } else if (errno == EEXIST) {
-        h = open(file.c_str(), O_RDWR | O_CLOEXEC);
-        if (h < 0 && (errno == EACCES || errno == EPERM || errno == EROFS)) h = open(file.c_str(), O_RDONLY | O_CLOEXEC);
+        h = open(file.c_str(), O_RDWR | O_CLOEXEC | O_NONBLOCK);
+        if (h < 0 && (errno == EACCES || errno == EPERM || errno == EROFS))
+            h = open(file.c_str(), O_RDONLY | O_CLOEXEC | O_NONBLOCK);
     }
     if (h < 0) {
         error = errno;
+        return Lock::None;
+    }
+    struct stat st;
+    if (int bad = fstat(h, &st) != 0 ? errno : S_ISREG(st.st_mode) ? 0 : EINVAL) {  // a FIFO, a folder: no lock here
+        error = bad;
+        close(h);
         return Lock::None;
     }
     if (flock(h, LOCK_EX | LOCK_NB) != 0) {
@@ -2286,6 +2383,15 @@ struct PlaceLock {
     PlaceLock(const PlaceLock&) = delete;
     PlaceLock& operator=(const PlaceLock&) = delete;
 };
+
+#ifdef _WIN32
+bool UnlessPlacing(const std::function<void()>& start) {
+    PlaceLock placing;
+    if (placing.Busy()) return false;
+    start();
+    return true;
+}
+#endif
 
 #ifdef _WIN32
 // each download's SHA-256 as AMD and NVIDIA released it at those versions: a file that differs (a changed or broken
@@ -2973,7 +3079,13 @@ struct Updater {
             std::unique_ptr<PlaceLock> placing;
             if (ok) placing = std::make_unique<PlaceLock>(5000);
             DWORD probe = ok && !placing->Busy() ? GameProbe() : 0;
-            if (ok && (placing->Busy() || Running(probe))) {
+            if (ok && placing->Busy()) {
+                // another window's Play holds it still (or its update): that, not "Close the game", which only the
+                // probe can say
+                ok = false;
+                f = {Failure::Busy};
+                hr = HRESULT_FROM_WIN32(ERROR_LOCK_VIOLATION);
+            } else if (ok && Running(probe)) {
                 ok = false;
                 game_open = true;
                 hr = HRESULT_FROM_WIN32(ERROR_SHARING_VIOLATION);
@@ -3956,7 +4068,13 @@ struct Updater {
             // no game started by a launcher from here until the files are placed (PlaceLock: Play waits for it)
             std::unique_ptr<PlaceLock> placing;
             if (ok) placing = std::make_unique<PlaceLock>(5000);
-            if (ok && (placing->Busy() || !GameClosed())) {
+            if (ok && placing->Busy()) {
+                // another window's Play holds it still (or its update): that, not "Close the game", which only the
+                // look for the game can say
+                ok = false;
+                f = {Failure::Busy};
+                code = EWOULDBLOCK;
+            } else if (ok && !GameClosed()) {
                 ok = false;
                 game_open = true;
                 code = EBUSY;
@@ -5995,7 +6113,9 @@ private:
         } else {
             if (play_after_prepare_) {
                 play_after_prepare_ = false;
-                keep = Launch();
+                // not prepared, an update being put in place: said as Play's own refusal, nothing left to start later
+                if (prepare_.busy) Note(Say({Failure::Busy}), true);
+                else keep = Launch();
             }
             ImGui::BeginDisabled(!ready || import_.running || updater_.state == Updater::State::Installing);
             if (Button(T("Play"), {S(230), S(54)}, Kind::Primary, g_button)) keep = Play();

@@ -139,13 +139,16 @@ On top of Pazzi7054's port:
   continued where it stopped (through GitHub's redirect to its file host too) when the server still has the same
   file, else downloaded again from the start. Each file but AMD's licence text is checked against its SHA-256 before
   it takes its name, so a file the game loads is always one that passed, and one already there stays when a new
-  download does not. One launcher window at a time downloads or updates a game folder: a second one says another
-  window is busy with it, and no window starts the game while an update puts its files in place; a window left open
-  while another updated the folder finds it up to date rather than installing it again. An update never touches the
-  `mods` folder. An update that cannot put all its files in place puts back every file it moved and removes only what
-  it added (what you or the game added meanwhile stays), so the folder is as before; should even that fail, it says
-  the update was not installed and that what it could not put back is in `update\previous`. One that fails says which
-  step and why, until your next click: no
+  download does not. Where the system can lock a file in the game folder (`update\lock`), one launcher window at a
+  time downloads or updates it: a second one says another window is busy with it, and no window starts the game while
+  an update puts its files in place; where it cannot (a folder you may not write, a drive without locks), the launcher
+  goes on as 1.15.0 did, so a lock never keeps you from playing. A window left open while another updated the folder
+  finds it up to date rather than installing it again. An update never touches the `mods` folder. An update that
+  cannot put all its files in place puts back every file it moved aside and removes only what it added and is still
+  as it added it: a file you or the game added or changed meanwhile stays, with its folder. Then it says nothing
+  changed; if not everything could be put back, it says the update was not installed and to see `update\previous`,
+  which holds the files from before that the update moved aside (your saves and settings are never among them). One
+  that fails says which step and why, until your next click: no
   connection, the server's answer, the connection cut, a full disk or a folder it cannot write, the unpacking or copy
   after it, or (an update) its package or putting its files in place. If an update were ever stopped in the instant
   between the old launcher leaving its place and the new one taking it, the launcher from before is in

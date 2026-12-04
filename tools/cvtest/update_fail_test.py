@@ -54,6 +54,14 @@ and, for a close, the window (Home, Update):
     <the USA disc>): Play while files are placed refused, no game started; window-open: a window left open across
     another launcher's update says up to date and downloads nothing; staged-link, not-executable (Linux): a link in the
     package, programs without x bits, refused, nothing moved; mods-kept: mods never touched
+  - round 5 (the re-check of round 4): place-held now says another launcher window is busy (the lock), not "Close
+    the game"; lock-readers: another program reading both lock files (Windows also one sharing nothing): a
+    download (--download-framegen) and an update go on; lock-odd (Linux): a FIFO, then a folder, at their names:
+    both go on, nothing waits; note-replaced: a note the update copied replaced by a player's file before a later
+    failure (CV_TEST_PLACE_WAIT, the test launcher's): the player's file kept, "rollback", everything else as
+    before; with --disc, play-readers: Play while another program holds update/place-lock (Linux a FIFO there)
+    starts the game; prepare-placing (Windows): Play with shaders to prepare while files are placed starts
+    nothing, the preparation included, then or after
 The snapshot an install is compared by is every entry but update/: files by SHA-256 and mode, links by their target,
 folders (an empty one too). The report is in out/test/update-fail-<time>; the install is deleted after a run that
 passed, unless --keep.
@@ -271,9 +279,32 @@ class Install:
             errors.append(f"left under update/: {bad}")
 
 
+def kernel32():
+    import ctypes
+    from ctypes import wintypes
+    k = ctypes.WinDLL("kernel32", use_last_error=True)
+    k.CreateFileW.restype = wintypes.HANDLE
+    k.CreateFileW.argtypes = [wintypes.LPCWSTR, wintypes.DWORD, wintypes.DWORD, wintypes.LPVOID, wintypes.DWORD,
+                              wintypes.DWORD, wintypes.HANDLE]
+    k.CloseHandle.argtypes = [wintypes.HANDLE]
+    k.LockFileEx.argtypes = [wintypes.HANDLE, wintypes.DWORD, wintypes.DWORD, wintypes.DWORD, wintypes.DWORD,
+                             ctypes.c_void_p]
+    k.LockFileEx.restype = wintypes.BOOL
+    return k
+
+
+def win_open(k, path, access, share):
+    """CreateFileW, OPEN_ALWAYS: its handle, or OSError"""
+    import ctypes
+    h = k.CreateFileW(str(path), access, share, None, 4, 0x80, None)
+    if h in (None, ctypes.c_void_p(-1).value):
+        raise OSError(f"{path} not opened: error {ctypes.get_last_error()}")
+    return h
+
+
 class HeldLock:
-    """one of the install's lock files held by the test as a launcher holds it (Windows: opened with no sharing; Linux:
-    flock), until release"""
+    """one of the install's lock files held by the test as a launcher holds it (round 5: Windows, opened with every
+    sharing and its first byte locked by LockFileEx; Linux, flock), until release"""
 
     def __init__(self, path):
         path.parent.mkdir(parents=True, exist_ok=True)
@@ -283,21 +314,41 @@ class HeldLock:
             fcntl.flock(self.fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
         else:
             import ctypes
-            from ctypes import wintypes
-            self.k = ctypes.WinDLL("kernel32", use_last_error=True)
-            self.k.CreateFileW.restype = wintypes.HANDLE
-            self.k.CreateFileW.argtypes = [wintypes.LPCWSTR, wintypes.DWORD, wintypes.DWORD, wintypes.LPVOID,
-                                           wintypes.DWORD, wintypes.DWORD, wintypes.HANDLE]
-            self.k.CloseHandle.argtypes = [wintypes.HANDLE]
-            # GENERIC_READ | GENERIC_WRITE, no sharing, OPEN_ALWAYS
-            self.h = self.k.CreateFileW(str(path), 0xC0000000, 0, None, 4, 0x80, None)
-            if self.h in (None, ctypes.c_void_p(-1).value):
-                raise OSError(f"{path} not opened: error {ctypes.get_last_error()}")
+            self.k = kernel32()
+            # GENERIC_READ | GENERIC_WRITE, FILE_SHARE_READ | WRITE | DELETE
+            self.h = win_open(self.k, path, 0xC0000000, 7)
+            self.at = ctypes.create_string_buffer(32)  # an OVERLAPPED, offset 0
+            # LOCKFILE_EXCLUSIVE_LOCK | LOCKFILE_FAIL_IMMEDIATELY, one byte
+            if not self.k.LockFileEx(self.h, 3, 0, 1, 0, self.at):
+                e = ctypes.get_last_error()
+                self.k.CloseHandle(self.h)
+                raise OSError(f"{path} not locked: error {e}")
 
     def release(self):
         if LINUX:
             os.close(self.fd)
         else:
+            self.k.CloseHandle(self.h)
+
+
+class Reader:
+    """another program (an antivirus, a backup, a sync program) holding one of the install's lock files open, not a
+    launcher: a plain read; share_none (Windows), opened to read with no sharing at all"""
+
+    def __init__(self, path, share_none=False):
+        path.parent.mkdir(parents=True, exist_ok=True)
+        self.h = self.f = None
+        if share_none:
+            self.k = kernel32()
+            self.h = win_open(self.k, path, 0x80000000, 0)  # GENERIC_READ, no sharing
+        else:
+            path.touch()
+            self.f = open(path, "rb")
+
+    def release(self):
+        if self.f:
+            self.f.close()
+        if self.h:
             self.k.CloseHandle(self.h)
 
 
@@ -686,6 +737,76 @@ def main():
     case("walk-fails", "a staged folder that cannot be read during the placement: \"place\", the install byte for byte "
          "as before", walk_fails)
 
+    def note_replaced(errors, notes):
+        # round 5 (item 3): a note the update copied (assets/ made by it: the folder moved aside here) replaced by a
+        # player's file before a later step fails (CV_TEST_PLACE_WAIT: the test launcher waits there while the test
+        # replaces it; then CV_TEST_VERSION_FAILS): the roll-back leaves the player's file as it is, with its folder,
+        # and says not everything was put back, never "nothing changed" (through 1.15.1's first build the roll-back
+        # deleted it with the update's own)
+        assets, aside = inst.game / "assets", inst.game / "assets-aside-38"
+        wait = root / "place-wait"
+        wait.unlink(missing_ok=True)
+        assets.rename(aside)
+        before = inst.snapshot()
+        mine = b"a player's own file, put where the update's note was\n"
+        replaced = None
+        proc = None
+        try:
+            serve("changed-" + ASSET)
+            (inst.game / "update" / "check.txt").unlink(missing_ok=True)
+            proc = inst.start_apply(server.base, dict(version_fails, CV_TEST_PLACE_WAIT=str(wait)))
+            if not launcher_test.wait(lambda: wait.exists() or proc.poll() is not None, 300):
+                errors.append("the placement never reached its wait")
+                return
+            if proc.poll() is not None:
+                errors.append(f"the launcher ended before the placement's wait (exit {proc.returncode}): a launcher "
+                              f"without CV_TEST_PLACE_WAIT")
+                return
+            notes_made = sorted(p for p in assets.rglob("*") if p.is_file()) if assets.is_dir() else []
+            if not notes_made:
+                errors.append("no note copied into assets/ by the update")
+                return
+            replaced = notes_made[0]
+            replaced.unlink()
+            replaced.write_bytes(mine)
+            notes.append(f"{replaced.relative_to(inst.game).as_posix()} replaced by a player's file during the update")
+            wait.unlink()
+            code = proc.wait(timeout=120)
+            r = dict(inst.report(), code=code)
+            notes.append(f"exit {code}, {r['state']}, {r['kind']} {r['error']}: \"{r['sentence']}\"")
+            if code == 0 or r["kind"] != "rollback" or "nothing changed" in r["sentence"]:
+                errors.append("rollback wanted (not everything put back), never \"nothing changed\"")
+            if ROLLBACK_WHERE not in r["sentence"]:
+                errors.append(f"the sentence does not say where to look ({ROLLBACK_WHERE})")
+            if not replaced.is_file() or replaced.read_bytes() != mine:
+                errors.append("the player's file is gone or changed: the roll-back took it for the update's note")
+            else:
+                notes.append("the player's file as it was")
+            files, folders = inst.snapshot()
+            rel = replaced.relative_to(inst.game).as_posix()
+            changed = sorted(f for f in before[0] if files.get(f) != before[0][f])
+            new = sorted(set(files) - set(before[0]) - {rel})
+            new_folders = sorted(f for f in folders - before[1] if f != "assets" and not rel.startswith(f + "/"))
+            if changed or new or new_folders:
+                errors.append(f"else not as before: changed {changed[:6]}, new {new[:6]}, folders {new_folders[:6]}")
+            else:
+                notes.append("everything else as before")
+        finally:
+            if proc is not None and proc.poll() is None:
+                wait.unlink(missing_ok=True)
+                proc.kill()
+                proc.wait(timeout=10)
+            wait.unlink(missing_ok=True)
+            shutil.rmtree(assets, ignore_errors=True)
+            aside.rename(assets)
+            # the attempt's mark and backup (every file from before is back in place: nothing of it needed): as a
+            # player would clear them, so the cases after start from an install with no attempt pending
+            (inst.game / "update" / "placing").unlink(missing_ok=True)
+            shutil.rmtree(inst.game / "update" / "previous", ignore_errors=True)
+
+    case("note-replaced", "a note the update copied, replaced by a player's file before a later failure: kept, "
+         "\"not everything put back\"", note_replaced)
+
     def undo_fails(errors, notes):
         # the roll-back itself made to fail (the test launcher's CV_TEST_UNDO_FAILS): the sentence says the update is
         # not installed, that not everything was put back, where to look, and the number of the step that failed last
@@ -777,19 +898,100 @@ def main():
 
     def place_held(errors, notes):
         # round 4 (S2): another window's Play holds update/place-lock for the moment its game takes to start: the
-        # updater waits a few seconds for it, then says to close the game, nothing placed (through 1.15.1's first
-        # build a game could start after the updater's last look for it)
+        # updater waits a few seconds for it, then refuses, nothing placed (through 1.15.1's first build a game could
+        # start after the updater's last look for it). Round 5: said as the lock it is, another window busy, not
+        # "Close the game", which only the look for the game's program may say (no game runs here)
         held = HeldLock(inst.game / "update" / "place-lock")
         try:
             serve("good-" + ASSET)
             started = time.time()
-            failing("game-open", "Close the game", package_may_stay=True)(inst.apply(server.base), errors, notes)
+            failing("busy", BUSY, package_may_stay=True)(inst.apply(server.base), errors, notes)
             notes.append(f"{round(time.time() - started, 1)} s")
         finally:
             held.release()
 
-    case("place-held", "a Play holding the placement's lock: \"Close the game before updating\", nothing placed",
+    case("place-held", "a Play holding the placement's lock: \"another launcher window is busy\", nothing placed",
          place_held)
+
+    def framegen_goes_on(errors, notes, label):
+        """a download (the Graphics page's, --download-framegen, asked of the test's server) not refused as busy"""
+        before = len(server.requests())
+        env = dict(inst.env(server.base), CV_DOWNLOAD_FROM=server.base)
+        report = inst.game / "update" / "fetch.txt"
+        report.unlink(missing_ok=True)
+        try:
+            subprocess.run([str(inst.game / LAUNCHER), "--download-framegen", "2" if LINUX else "1"], cwd=inst.game,
+                           env=env, timeout=120, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        except subprocess.TimeoutExpired:
+            errors.append(f"{label}: the download did not end within 120 s (a lock that hangs)")
+            return
+        rep = report.read_text(encoding="utf-8", errors="replace").split() if report.exists() else []
+        report.unlink(missing_ok=True)  # (the cases after want nothing of the test's own under update/)
+        if not rep or rep[0] == "busy" or len(server.requests()) == before:
+            errors.append(f"{label}: the download did not go on ({' '.join(rep[:2]) or 'no report'}, "
+                          f"{len(server.requests()) - before} requests)")
+        else:
+            notes.append(f"{label}: a download went on ({rep[0]})")
+
+    def update_goes_on(errors, notes, label):
+        """an update through: put in place, 9.9.9 (the install marked 1.0.0 again after)"""
+        serve("good-" + ASSET)
+        r = inst.apply(server.base, timeout=180)
+        v = (inst.game / "version.txt").read_text(encoding="utf-8").strip()
+        if r["code"] != 0 or r["state"] != "restart" or v != TAG:
+            errors.append(f"{label}: the update did not go through ({r}, version.txt {v})")
+        else:
+            notes.append(f"{label}: an update went through")
+        inst.mark()
+
+    def lock_readers(errors, notes):
+        # round 5 (item 1): another program holding the lock files open (an antivirus, a backup, a sync program) is
+        # not a launcher: a download and an update go on (through 1.15.1's first build the Windows launcher's
+        # exclusive open met any reader, and the install was "busy" for as long as it read). Windows: a plain read,
+        # then an open with no sharing at all
+        kinds = [("a reader", False)] + ([] if LINUX else [("a reader sharing nothing", True)])
+        for label, share_none in kinds:
+            held = []
+            try:
+                for name in ("lock", "place-lock"):
+                    held.append(Reader(inst.game / "update" / name, share_none))
+                framegen_goes_on(errors, notes, label)
+                update_goes_on(errors, notes, label)
+            finally:
+                for h in held:
+                    h.release()
+        # a real owner still refuses the second launcher: two-launchers, place-held
+
+    case("lock-readers", "another program reading the lock files: a download and an update go on", lock_readers)
+
+    def lock_odd(errors, notes):
+        # round 5 (item 1), Linux: a FIFO (read-only: the launcher's read/write open refused) and then a folder at the
+        # lock files' names: no lock, and nothing waits on it (through 1.15.1's first build the FIFO's open waited for a
+        # writer, for ever): a download and an update go on, each within a time limit
+        upd = inst.game / "update"
+        upd.mkdir(exist_ok=True)
+        for label in ("a FIFO", "a folder"):
+            paths = [upd / "lock", upd / "place-lock"]
+            for p in paths:
+                p.unlink(missing_ok=True)
+                if label == "a FIFO":
+                    os.mkfifo(p, 0o444)
+                else:
+                    p.mkdir()
+            try:
+                framegen_goes_on(errors, notes, label)
+                update_goes_on(errors, notes, label)
+            finally:
+                kill_tools(server.base)
+                for p in paths:
+                    if p.is_dir() and not p.is_symlink():
+                        p.rmdir()
+                    else:
+                        p.unlink(missing_ok=True)
+
+    if LINUX:
+        case("lock-odd", "a FIFO, then a folder, at the lock files' names: a download and an update go on, nothing "
+             "waits", lock_odd)
 
     def game_readonly(errors, notes):
         # round 4 (S2), Windows: a read-only Castlevania.exe is not the game running (its probe's write open is denied,
@@ -854,6 +1056,133 @@ def main():
 
     if disc_arg:
         case("play-placing", "Play while an update is being placed: refused, no game started", play_placing)
+
+    def with_disc(errors):
+        """the suite's USA disc linked into assets: the link made (to remove after), None when it could not be"""
+        disc = Path(disc_arg)
+        dst = inst.game / "assets" / disc.name
+        if dst.exists():
+            return []
+        try:
+            if LINUX:
+                dst.symlink_to(disc)
+            else:
+                os.link(disc, dst)
+        except OSError as e:
+            errors.append(f"the disc could not be linked into assets: {e}")
+            return None
+        return [dst]
+
+    def play_readers(errors, notes):
+        # round 5 (item 1): Play while another program, not a launcher, holds update/place-lock open (a plain read;
+        # Windows also an open sharing nothing; Linux a FIFO at its name): the game starts (through 1.15.1's first build
+        # Windows refused it as another window busy for as long as the program read, and Linux's Play waited for ever
+        # on the FIFO's open). CV_NO_PREPARE: no shaders prepared first
+        made = with_disc(errors)
+        if made is None:
+            return
+        lock = inst.game / "update" / "place-lock"
+        kinds = ["a reader"] + (["a FIFO"] if LINUX else ["a reader sharing nothing"])
+        try:
+            for label in kinds:
+                held, la = None, None
+                lock.unlink(missing_ok=True)
+                if label == "a FIFO":
+                    os.mkfifo(lock, 0o444)
+                else:
+                    held = Reader(lock, share_none=label.endswith("nothing"))
+                try:
+                    serve("good-" + ASSET)
+                    la = Window(inst, server.base, {"CV_NO_PREPARE": "1"})
+                    if not la.control("play", 30) or not la.click("play"):
+                        errors.append(f"{label}: no Play button ({sorted(la.read().get('controls', {}))[:12]})")
+                        continue
+                    if launcher_test.wait(lambda: game_pids(inst.game), 30):
+                        notes.append(f"{label}: Play started the game")
+                    else:
+                        texts = la.read().get("texts", []) if la.proc.poll() is None else ["(the window is gone)"]
+                        errors.append(f"{label}: Play did not start the game ({texts[:8]})")
+                finally:
+                    for pid in game_pids(inst.game):
+                        launcher_test.end_family(pid)
+                    if la is not None and la.proc.poll() is None:
+                        la.close()
+                    if la is not None and la.proc.poll() is None:  # (a window hung on the lock: its process alone)
+                        la.proc.kill()
+                        la.proc.wait(timeout=10)
+                    if held:
+                        held.release()
+                    lock.unlink(missing_ok=True)
+                    time.sleep(1)
+        finally:
+            for dst in made:
+                dst.unlink(missing_ok=True)
+            (inst.game / "castlevania.toml").write_bytes(inst.mine["castlevania.toml"])
+
+    if disc_arg:
+        case("play-readers", "Play while another program holds the placement's lock file open: the game starts",
+             play_readers)
+
+    def prepare_placing(errors, notes):
+        # round 5 (item 2), Windows: Play on a card whose shaders are not prepared yet (a list of pipelines there, no
+        # stamp: Play runs the game's program with --prepare-shaders first) while an update is being placed (its
+        # update/place-lock held here, as the updater holds it): nothing started, another window busy said as for Play,
+        # and nothing started later once the lock is let go (through 1.15.1's first build the preparation's start went
+        # ahead under the placement, and Play's own start came after it). No CV_NO_PREPARE here
+        made = with_disc(errors)
+        if made is None:
+            return
+        shaders = inst.game / "cache" / "shaders"
+        shaders.mkdir(parents=True, exist_ok=True)
+        (shaders / "pipelines.list").write_bytes(b"")
+        logs = inst.game / "logs"
+
+        def prepared():
+            """the game's program run to prepare: its progress file, its log, or the program itself"""
+            ran = [p.name for p in shaders.iterdir() if p.name.startswith(("prepare", "pipelines.stamp"))]
+            ran += [p.name for p in logs.iterdir() if "prepare" in p.name] if logs.is_dir() else []
+            return ran + [str(pid) for pid in game_pids(inst.game)]
+
+        held = HeldLock(inst.game / "update" / "place-lock")
+        la = None
+        try:
+            serve("good-" + ASSET)
+            la = Window(inst, server.base)
+            if not la.control("play", 30) or not la.click("play"):
+                errors.append(f"no Play button ({sorted(la.read().get('controls', {}))[:12]})")
+                return
+            if launcher_test.wait(lambda: any(BUSY in t for t in la.read().get("texts", [])), 20):
+                notes.append("Play refused: another window busy")
+            else:
+                errors.append(f"Play's note never said \"{BUSY}\" ({la.read().get('texts', [])[:8]})")
+            time.sleep(2)
+            if prepared():
+                errors.append(f"the game's program was started to prepare shaders under the placement: {prepared()}")
+            held.release()
+            held = None
+            time.sleep(6)
+            if game_pids(inst.game):
+                errors.append("the game was started once the placement's lock was let go (a launch left queued)")
+            elif not errors:
+                notes.append("nothing started, then or after the lock was let go")
+        finally:
+            if held:
+                held.release()
+            if la is not None and la.proc.poll() is None:
+                la.close()
+            for pid in game_pids(inst.game):
+                launcher_test.end_family(pid)
+            for dst in made:
+                dst.unlink(missing_ok=True)
+            shutil.rmtree(inst.game / "cache", ignore_errors=True)
+            for p in logs.iterdir() if logs.is_dir() else []:
+                if "prepare" in p.name:
+                    p.unlink(missing_ok=True)
+            (inst.game / "castlevania.toml").write_bytes(inst.mine["castlevania.toml"])
+
+    if disc_arg and not LINUX:
+        case("prepare-placing", "Play with shaders to prepare while an update is being placed: nothing started, then "
+             "or after", prepare_placing)
 
     def window_open(errors, notes):
         # round 4 (S1): a window left open across another launcher's update of the same install, its Update then
