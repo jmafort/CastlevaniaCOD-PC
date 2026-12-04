@@ -39,6 +39,7 @@ alone, its outcome in update/fetch.txt: the failure's name and number and the pl
     alone, and a reference from an address without a path: each the right file), redirect-loop (ended at ten hops, the
     302 said); restart-slow-noread: the continue answered whole with wget's read count not readable (a copy of wget
     its user may run but not read) is started again from 0 at once, not ended as a trickle
+  - round 5: restart-slow-noread-1xx, the same with an interim 103 before each answer (the final answer decides)
 The report is in out/test/download-<time>; the install is deleted after a run that passed, unless --keep.
 """
 import os
@@ -527,25 +528,29 @@ def download_cases(run, only):
                     elif any(q["status"] == 404 for q in every):
                         errors.append(f"a wrong address asked: {[(q['path'], q['status']) for q in every]}")
                 results.append(fetch_case(run, name, options, w, more_env=env, tool="wget", checks=hops, url=url))
-            if want("restart-slow-noread"):
+            for label, extra in (("restart-slow-noread", ""), ("restart-slow-noread-1xx", ",early103")):
+                if not want(label):
+                    continue
                 # round 4 (S5): the same continue answered whole at 20 KiB/s, where wget's read count
                 # (/proc/<pid>/io) cannot be read: a copy of wget its user may run but not read runs undumpable, its
                 # counter closed to that user (no hook). The launcher ends that continue at once and starts again from
                 # 0 (through 1.15.1's first build the rewrite from 0, its size not growing, was ended as a trickle
-                # after a minute, again and again)
+                # after a minute, again and again). Round 5: -1xx, an interim 103 before each answer: the decision is
+                # the final answer's (wget 1.25 writes no interim answer in its log: coverage for a wget or a proxy
+                # that would)
                 closed = run.work / "wget-noread"
                 closed.mkdir(exist_ok=True)
                 if not (closed / "wget").exists():
                     shutil.copy2(wget, closed / "wget")
                     (closed / "wget").chmod(0o111)
                 small = run.server.files["small.bin"]
-                folder = run.work / "restart-slow-noread-wget"
+                folder = run.work / f"{label}-wget"
                 folder.mkdir(exist_ok=True)
                 to = folder / "made-up.bin"
                 to.unlink(missing_ok=True)
                 run.server.clear()
-                r = run.fetch(run.server.url("norange,cutonce80,slow20", "small.bin"), to, more_env={"PATH": str(closed)},
-                              timeout=400)
+                r = run.fetch(run.server.url("norange,cutonce80,slow20" + extra, "small.bin"), to,
+                              more_env={"PATH": str(closed)}, timeout=400)
                 reqs = run.server.requests("small.bin")
                 errors = []
                 if r["kind"] != "none" or not to.exists() or to.read_bytes() != small:
@@ -557,11 +562,10 @@ def download_cases(run, only):
                     errors.append(f"not started again from 0 whole ({[(q['range'], q['status'], q['sent'], q['cut']) for q in reqs]})")
                 seen = "; ".join(f"{q['range'] or 'whole'}->{q['status']} {q['sent']}{' cut' if q['cut'] else ''}"
                                  for q in reqs)
-                print(f"  {'ok  ' if not errors else 'FAIL'} restart-slow-noread (wget): {said(r)}; server: {seen}",
-                      flush=True)
-                results.append(result("restart-slow-noread (wget): wget's read count not readable, a continue answered "
-                                      "whole is started again from 0 at once, not ended as a trickle", errors,
-                                      [said(r), seen]))
+                print(f"  {'ok  ' if not errors else 'FAIL'} {label} (wget): {said(r)}; server: {seen}", flush=True)
+                results.append(result(f"{label} (wget): wget's read count not readable, a continue answered "
+                                      "whole" + (" after an interim 103" if extra else "") + " is started again from 0 "
+                                      "at once, not ended as a trickle", errors, [said(r), seen]))
     if LINUX and (not only or only & {"tls-plain", "tls-cut", "tls-to-http"}):
         if getattr(run, "tls_cert", None):
             results += tls_cases(run, only)

@@ -35,6 +35,7 @@ none:
   redirectquery a 302 whose Location is a query alone ("?v=2": the same file), unless the request has that query
   redirectfrag  the first request: a 302 whose Location is a fragment alone ("#part": the same address)
   redirectloop  a 302 to the very same address, every time (a loop a client must end)
+  early103      an interim answer (103 Early Hints) before the file's own
 The root, /, with any query: a 302 to the relative "-/made-up.bin" (an address without a path, a query after its host:
 the reference taken against it is /-/made-up.bin).
 Every answer of a file has its ETag and Last-Modified (unless left out); If-Range that does not match them is answered
@@ -228,6 +229,8 @@ class Server:
         start = 0
         if_range = h.headers.get("If-Range")
         fresh = if_range is None or "noifrange" in opts or if_range in (etag, modified)
+        if "early103" in opts:
+            h.wfile.write(b"HTTP/1.1 103 Early Hints\r\nLink: </made-up.css>; rel=preload\r\n\r\n")
         if m and "norange" not in opts and fresh:
             start = int(m.group(1))
             if start >= size:

@@ -3659,7 +3659,9 @@ Failed FetchUrl(const std::string& url, const fs::path& to, uint64_t size, std::
                 }
                 if (!counted && !answer_seen && !trickle) {
                     int got = ReadHeaders(hdr.Text(), true).status;
-                    answer_seen = got >= 100;  // a status line written whole
+                    // the final answer's status line written whole: an interim 1xx (wget 1.25 does not write one; an
+                    // older wget or a proxy's might) is not the answer, and the watch goes on to the one after it
+                    answer_seen = got >= 200;
                     if (got == 200) {
                         rewrite = true;
                         trickle = true;  // ended here, as a trickle is (its exit code no matter)
