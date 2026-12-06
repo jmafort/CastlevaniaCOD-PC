@@ -1,0 +1,29 @@
+{
+  "name": "quit-keys",
+  "save": "user19eu",
+  "clean_exit": true,
+  "settings": {"width": 960, "height": 540, "launcher_language": "en"},
+  "note": "Issue 39: the settings menu's Quit game by the keyboard (menu_keys: window messages on Windows, the run's own display's keys on Linux), at the title with DJBLOPA's saves, at 960x540, where Quit game's words do not fit between Reset to defaults and Close: the power sign on their row, its words in the help box once it has the focus. The menu is opened by the sticks (on Windows a test cannot press F10: the menu's key is read from the keyboard's state, which only a real key sets). Down to its foot, Left and Right to Quit game, Enter asks with No chosen; Enter answers No, the menu stays; then Enter, Left to Yes and Enter: the game ends by itself within 10 s with exit code 0, the settings file and the saves as they were.",
+  "steps": [
+    {"until": "ui.screen == 'title' and ui.title.live == 1", "timeout": 120, "poll": "10f:wait", "stable": 2, "why": "ui",
+     "note": "the title"},
+    {"press": "0f:l3+r3:5f,10f:wait:20f", "files_kept": true, "expect": ["settings_menu", "'quit' in menu_controls"]},
+    {"until": "'focus.quit' in menu_controls or 'focus.Reset to defaults' in menu_controls or 'focus.Close' in menu_controls",
+     "poll_keys": ["Down"], "poll": "0f:wait:6f", "timeout": 40, "note": "Down to the menu's foot"},
+    {"until": "'focus.quit' in menu_controls", "poll_keys": ["Left", "Left", "Right"], "poll": "0f:wait:10f", "timeout": 10,
+     "note": "Left to Reset to defaults, Right to Quit game"},
+    {"press": "0f:wait:6f", "shot": "sign", "note": "the power sign: square, on Close's row, its words in the help box",
+     "expect": ["menu_places['quit'][2] - menu_places['quit'][0] == menu_places['quit'][3] - menu_places['quit'][1]",
+                "menu_places['quit'][1] == menu_places['Close'][1]", "'Quit game' in menu_texts"]},
+    {"menu_keys": ["Return"], "press": "0f:wait:10f", "shot": "asked",
+     "expect": ["settings_menu", "'quit.no' in menu_controls", "'focus.quit.no' in menu_controls"]},
+    {"menu_keys": ["Return"], "press": "0f:wait:10f", "shot": "no", "note": "Enter on No",
+     "expect": ["settings_menu", "'quit.no' not in menu_controls", "found(runlog, 'menu: Quit game') == []"]},
+    {"press": "0f:wait:30f", "note": "the game still runs", "expect": ["settings_menu", "frame > prev.frame + 20"]},
+    {"until": "'focus.quit' in menu_controls", "poll_keys": ["Left", "Left", "Right"], "poll": "0f:wait:10f", "timeout": 10},
+    {"menu_keys": ["Return"], "press": "0f:wait:10f", "expect": ["'focus.quit.no' in menu_controls"]},
+    {"menu_keys": ["Left"], "press": "0f:wait:10f", "shot": "yes", "expect": ["'focus.quit.yes' in menu_controls"]},
+    {"menu_keys": ["Return"], "press": "0f:wait:20f", "exits": 10, "capture": false, "state": false,
+     "note": "Enter on Yes: the game ends"}
+  ]
+}

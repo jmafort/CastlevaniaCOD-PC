@@ -90,6 +90,8 @@ foreach(exe ${CV_RELEASES})
             target_compile_definitions(${exe} PRIVATE CV_FSR_VK)
         endif()
         target_link_libraries(${exe} PRIVATE ${CV_FFMPEG_LIBS})
+        # menu.cpp's Quit game asks SDL's window to close, as its close button does
+        target_link_libraries(${exe} PRIVATE SDL3::Headers)
         set_property(TARGET ${exe} APPEND PROPERTY BUILD_RPATH ${CV_FFMPEG_LIB_DIR})
     endif()
 endforeach()

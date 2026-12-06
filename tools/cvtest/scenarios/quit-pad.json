@@ -1,0 +1,29 @@
+{
+  "name": "quit-pad",
+  "save": "user19eu",
+  "clean_exit": true,
+  "env": {"XBE_VIRTUAL_PAD": "1"},
+  "settings": {"width": 1280, "height": 720, "launcher_language": "en"},
+  "note": "Issue 39: the settings menu's Quit game (src/common/menu.cpp) by a controller alone (the SDK's virtual controller), at the title with DJBLOPA's saves in the game's folder. The sticks open the menu, LB turns to its Tools page, the D-pad goes down to its foot and across to Quit game (each button's focus marked as focus.<name>). A asks: the question up with No chosen at first; A again answers No: the question gone, the menu still up on Quit game and the game still running. Then Quit game, the D-pad left to Yes and A: the game ends by itself within 10 s with exit code 0, no crash dump, the settings file and the saves byte for byte as they were when the menu opened.",
+  "steps": [
+    {"until": "ui.screen == 'title' and ui.title.live == 1", "timeout": 120, "poll": "10f:wait", "stable": 2, "why": "ui",
+     "note": "the title, where the menu opens as anywhere"},
+    {"press": "0f:l3+r3:5f,10f:wait:20f", "files_kept": true, "expect": ["settings_menu", "'quit' in menu_controls"]},
+    {"press": "0f:white:5f,10f:wait:10f", "note": "LB: from Display round to Tools", "expect": ["'capture' in menu_controls"]},
+    {"until": "'focus.quit' in menu_controls or 'focus.Reset to defaults' in menu_controls or 'focus.Close' in menu_controls",
+     "poll": "0f:down:3f,4f:wait:4f", "timeout": 20, "note": "the D-pad down to the menu's foot"},
+    {"until": "'focus.quit' in menu_controls", "poll": "0f:right:3f,4f:wait:4f",
+     "poll_by": [["'focus.Close' in menu_controls", "0f:left:3f,4f:wait:4f"]], "timeout": 10,
+     "note": "across to Quit game, between Reset to defaults and Close"},
+    {"press": "0f:a:5f,10f:wait:10f", "shot": "asked",
+     "expect": ["settings_menu", "'quit.no' in menu_controls and 'quit.yes' in menu_controls", "'focus.quit.no' in menu_controls",
+                "'Quit the game and lose any progress since the last save?' in menu_texts"]},
+    {"press": "0f:a:5f,10f:wait:10f", "shot": "no", "note": "A on No",
+     "expect": ["settings_menu", "'quit.no' not in menu_controls", "'focus.quit' in menu_controls",
+                "found(runlog, 'menu: Quit game') == []"]},
+    {"press": "0f:wait:30f", "note": "the game still runs", "expect": ["settings_menu", "frame > prev.frame + 20"]},
+    {"press": "0f:a:5f,10f:wait:10f", "expect": ["'focus.quit.no' in menu_controls"]},
+    {"press": "0f:left:5f,10f:wait:10f", "shot": "yes", "expect": ["'focus.quit.yes' in menu_controls"]},
+    {"press": "0f:a:5f,30f:wait:5f", "exits": 10, "capture": false, "state": false, "note": "A on Yes: the game ends"}
+  ]
+}

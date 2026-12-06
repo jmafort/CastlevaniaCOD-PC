@@ -22,6 +22,10 @@
 #include <vector>
 
 #include <imgui.h>
+#ifndef _WIN32
+#include <SDL3/SDL_events.h>
+#include <SDL3/SDL_video.h>
+#endif
 
 #include "app/app.h"
 #include "common/keys.h"
@@ -157,6 +161,28 @@ struct MouseClick {
     int frame = -1;       // its frame, -1 none
     ImVec2 at;
 } g_mouse;
+
+// Quit game (issue 39: a controller alone in full screen has no other way out), at the menu's foot between Reset to
+// defaults and Close, far from every page's first control and not where the menu opens: it asks first (No chosen at
+// first; B, Start and Escape answer No), and Yes closes the game as closing its window does: the window asked to close
+// (WM_CLOSE on Windows, SDL's close request on Linux), so the game ends through the same path, the settings as they
+// were saved and the saves untouched. The question goes with the menu: the menu closed while it is up, it is not asked
+// again on the next opening
+std::atomic<bool> g_quit_asking{false};
+bool g_quit_sent = false;
+void QuitGame() {
+    if (g_quit_sent) return;
+    g_quit_sent = true;
+    LOGR("menu: Quit game: the window asked to close");
+#ifdef _WIN32
+    PostMessageW(static_cast<HWND>(app::Window()), WM_CLOSE, 0, 0);
+#else
+    SDL_Event e{};
+    e.type = SDL_EVENT_WINDOW_CLOSE_REQUESTED;
+    e.window.windowID = SDL_GetWindowID(static_cast<SDL_Window*>(app::Window()));
+    SDL_PushEvent(&e);
+#endif
+}
 
 // every change saved at once, in one write of the settings file (the SDK's app::Save: only what the game changed, over
 // the file as it is now). The last save's trouble is said at the menu's foot, in the menu's language as it is drawn,
@@ -1140,7 +1166,10 @@ void PollKeys() {
     if (menu && !menu_was && !waiting) g_open = !g_open;
     menu_was = menu;
     bool escape = fg && Down(VK_ESCAPE);
-    if (escape && !escape_was && !waiting) g_open = false;
+    if (escape && !escape_was && !waiting) {
+        if (g_quit_asking) g_quit_asking = false;  // Quit game's question: No
+        else g_open = false;
+    }
     escape_was = escape;
 }
 
@@ -1555,6 +1584,7 @@ void MenuUi(double fps) {
     static bool shown = false;  // the menu drawn the frame before
     if (!g_open) {
         busy_was = shown = false;
+        g_quit_asking = false;  // Quit game's question goes with the menu
         g_wait.input = -1;  // a key waited for: the wait is over with the menu
         g_marks.Write(0);
         return;
@@ -1570,6 +1600,10 @@ void MenuUi(double fps) {
         SetInputKeys(g_wait.input, g_wait.slot == 0 ? 0 : k & 0xFFFF, g_wait.slot == 1 ? 0 : k >> 16);
         g_wait.input = -1;
         keys_saved = true;
+    }
+    if (g_quit_asking && (start_hit || b_hit)) {  // Quit game's question: B or Start is No, the menu stays
+        g_quit_asking = false;
+        start_hit = b_hit = false;
     }
     if (start_hit || (b_hit && !busy_was)) {
         g_open = shown = false;
@@ -1622,8 +1656,23 @@ void MenuUi(double fps) {
         std::string problem = SaveProblem();
         float problem_h =
             problem.empty() ? 0.0f : ImGui::CalcTextSize(problem.c_str(), nullptr, false, width).y + st.ItemSpacing.y;
+        // the foot's buttons: Reset to defaults, Quit game and Close on one row. Where Quit game's words do not fit
+        // between the other two (a small window, longer words: 960x540 in most languages) it is a power sign, its words
+        // in a tooltip and the help box, so that the pages keep their room; on a row of its own below them only where
+        // not even that fits
+        std::string close = F("Close ({})", {KeyName(g_menu_key)});
+        float reset_w = ImGui::CalcTextSize(T("Reset to defaults")).x + st.FramePadding.x * 2,
+              quit_w = ImGui::CalcTextSize(T("Quit game")).x + st.FramePadding.x * 2,
+              close_w = ImGui::CalcTextSize(close.c_str()).x + st.FramePadding.x * 2;
+        bool quit_sign = reset_w + quit_w + close_w + st.ItemSpacing.x * 4 > width;
+        if (quit_sign) quit_w = ImGui::GetFrameHeight();
+        bool quit_row = quit_sign && reset_w + quit_w + close_w + st.ItemSpacing.x * 4 > width;
+        if (quit_row) {
+            quit_sign = false;
+            quit_w = ImGui::CalcTextSize(T("Quit game")).x + st.FramePadding.x * 2;
+        }
         float footer = help_h + st.ItemSpacing.y + problem_h + hint_h + st.ItemSpacing.y * 2 +
-                       ImGui::GetFrameHeightWithSpacing();
+                       ImGui::GetFrameHeightWithSpacing() * (quit_row ? 2 : 1);
         // the pages; the shoulders turn them as a tab bar's arrows would
         // by their words in the menu's language, marked by their English (tab.Display)
         static constexpr struct {
@@ -1698,7 +1747,10 @@ void MenuUi(double fps) {
             g_menu_scroll = ImGui::GetScrollY();
         }
         ImGui::EndChild();
-        // what the setting in focus does; another page's is not kept
+        // what the setting in focus does; another page's is not kept. Quit game's power sign, at the foot below, says
+        // its words here (the frame before's focus or hover)
+        static bool quit_help = false;
+        if (quit_help && g_focus_help.empty()) g_focus_help = T("Quit game");
         static int help_page = -1;
         static int help_language = -1;  // a language changed by the launcher kept open: the help kept is redrawn in it
         if (words::Current() != help_language) g_shown_help.clear();
@@ -1738,13 +1790,79 @@ void MenuUi(double fps) {
             Defaults();
             save = true;
         }
+        // tests: the foot's button the keyboard or controller is on, as "focus.<its mark>"
+        auto mark_focus = [](const char* name) {
+            if (g_marks.On() && ImGui::IsItemFocused())
+                g_marks.Rect(std::string("focus.") + name, ImGui::GetItemRectMin(), ImGui::GetItemRectMax());
+        };
+        mark_focus("Reset to defaults");
         ImGui::SameLine();
-        std::string close = F("Close ({})", {KeyName(g_menu_key)});
-        float close_w = ImGui::CalcTextSize(close.c_str()).x + st.FramePadding.x * 2;
-        ImGui::SetCursorPosX(ImGui::GetWindowContentRegionMax().x - close_w);
+        // Quit game between them, in the middle of the room they leave (or below them, in the middle)
+        float reset_right = ImGui::GetItemRectMax().x - ImGui::GetWindowPos().x;
+        auto quit_button = [&](float x) {
+            ImGui::SetCursorPosX(x);
+            if (!quit_sign) {
+                if (ImGui::Button((std::string(T("Quit game")) + "###quit").c_str())) g_quit_asking = true;
+                g_marks.Text(T("Quit game"));
+            } else {
+                if (ImGui::Button("###quit", {quit_w, quit_w})) g_quit_asking = true;
+                // the power sign: a ring open at the top, a stroke down into the gap
+                ImVec2 a = ImGui::GetItemRectMin(), b = ImGui::GetItemRectMax();
+                ImVec2 c{(a.x + b.x) * 0.5f, (a.y + b.y) * 0.5f + quit_w * 0.04f};
+                float r = quit_w * 0.27f, t = std::max(1.5f, quit_w * 0.07f);
+                ImU32 ink = ImGui::GetColorU32(ImGuiCol_Text);
+                ImDrawList* draw = ImGui::GetWindowDrawList();
+                draw->PathArcTo(c, r, -IM_PI * 0.5f + 0.7f, IM_PI * 1.5f - 0.7f, 24);
+                draw->PathStroke(ink, 0, t);
+                draw->AddLine({c.x, c.y - r * 1.3f}, {c.x, c.y - r * 0.15f}, ink, t);
+            }
+            g_marks.Mark("quit");
+            mark_focus("quit");
+            quit_help = quit_sign && (ImGui::IsItemHovered() || ImGui::IsItemFocused());
+            if (quit_sign && ImGui::IsItemHovered()) ImGui::SetTooltip("%s", T("Quit game"));
+        };
+        float right = ImGui::GetWindowContentRegionMax().x;
+        if (!quit_row) {
+            quit_button(std::max(reset_right + st.ItemSpacing.x, (reset_right + right - close_w - quit_w) / 2));
+            ImGui::SameLine();
+        }
+        ImGui::SetCursorPosX(right - close_w);
         if (ImGui::Button((close + "###close").c_str())) open = false;
         g_marks.Mark("Close");
         g_marks.Text(close);
+        mark_focus("Close");
+        if (quit_row) quit_button(std::max(ImGui::GetCursorPosX(), (ImGui::GetWindowContentRegionMin().x + right - quit_w) / 2));
+        // Quit game's question (QuitGame): No has the focus as it opens
+        if (g_quit_asking && !ImGui::IsPopupOpen("###quitask")) ImGui::OpenPopup("###quitask");
+        ImGui::SetNextWindowPos(ImGui::GetMainViewport()->GetCenter(), ImGuiCond_Appearing, {0.5f, 0.5f});
+        std::string ask_title = std::string(T("Quit game")) + "###quitask";
+        if (ImGui::BeginPopupModal(ask_title.c_str(), nullptr,
+                                   ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoMove |
+                                       ImGuiWindowFlags_NoSavedSettings)) {
+            if (!g_quit_asking) {
+                ImGui::CloseCurrentPopup();
+            } else {
+                const char* question = T("Quit the game and lose any progress since the last save?");
+                ImGui::TextUnformatted(question);
+                g_marks.Text(question);
+                float button_w = std::max(ImGui::CalcTextSize(T("Yes")).x, ImGui::CalcTextSize(T("No")).x) +
+                                 st.FramePadding.x * 4;
+                if (ImGui::Button((std::string(T("Yes")) + "###quityes").c_str(), {button_w, 0})) QuitGame();
+                g_marks.Mark("quit.yes");
+                g_marks.Text(T("Yes"));
+                mark_focus("quit.yes");
+                ImGui::SameLine();
+                if (ImGui::Button((std::string(T("No")) + "###quitno").c_str(), {button_w, 0})) {
+                    g_quit_asking = false;
+                    ImGui::CloseCurrentPopup();
+                }
+                ImGui::SetItemDefaultFocus();
+                g_marks.Mark("quit.no");
+                g_marks.Text(T("No"));
+                mark_focus("quit.no");
+            }
+            ImGui::EndPopup();
+        }
         if (save) SaveSettings();
     }
     ImGui::End();

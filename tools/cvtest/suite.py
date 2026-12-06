@@ -322,6 +322,7 @@ AREAS_BY_SCENARIO = {
     "dullahan": ("combat",), "title-combo": ("input-pad", "boot", "saves", "settings-menu"), "title-combo-pause": ("input-pad", "boot", "movies"), "playtime": ("saves", "text-pc", "speed"),
     "menu-scroll": ("settings-menu",), "menu-fit": ("settings-menu",), "menu-drag": ("settings-menu",),
     "menu-language": ("settings-menu", "language"),
+    "quit-pad": ("settings-menu", "input-pad"), "quit-keys": ("settings-menu", "input-keys-mouse"),
     "keys-rebind": ("input-keys-mouse", "settings-menu", "settings-file"), "keys-rebind-play": ("input-keys-mouse", "settings-menu"), "ao": ("shadows", "render-aa-upscale"),
     "keys-capture": ("input-keys-mouse", "settings-menu", "language"), "keys-capture-held": ("input-keys-mouse", "settings-menu"),
     "settings-file": ("settings-file", "settings-menu"), "settings-file-folder": ("settings-file",),
@@ -420,6 +421,7 @@ RELEASE_ROWS = (
     "save-usa", "load-save-eu", "translation", "lockon-ptbr", "lockon-eu-es", "pause-bars", "status-names-es",
     "subtitles", "dullahan-eu",
     "title-combo",  # 1.15: Back + Start back to the title in the same game, then Continue and Load (the core case)
+    "quit-pad",  # issue 39: the menu's Quit game by controller, the game ended by itself with code 0 (about a minute)
     "download-core",  # 1.15.1 (issue 38): a download cut once continued, a 404 said, a close during a stall not waited
     "install-usa", "install-eu", "update", "launcher", "discs")
 
@@ -1128,6 +1130,10 @@ def tests():
         # 1.15 (playtest 2026-11-26): the menu in the launcher's language, each of its seven (launcher_language)
         *(scenario("menu-language", "--set", f"launcher_language={code}", test=f"menu-language-{code}")
           for code in ("en", "pt-BR", "es", "it", "ru", "fr", "de")),
+        # issue 39: Quit game in the menu, asked first, the game ended as its window's close ends it: by controller on
+        # the USA release, by keyboard on the European one (the menu is the port's: one run of each)
+        scenario("quit-pad", needs=["save:user19eu"]),
+        scenario("quit-keys", *eu, test="quit-keys-eu", needs=["eu", "save:user19eu"]),
         # 1.8.0: ambient occlusion with no anti-aliasing, the renderer's own TAA, 16:10 at the Steam Deck's size, an HD
         # movie pack, a texture pack's material maps; anti-aliasing, upscaling and frame generation with AMD's and
         # NVIDIA's files (Windows)

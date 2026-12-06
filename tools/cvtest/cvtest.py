@@ -148,6 +148,16 @@ and may have
   "keys": "<key>[+<key>...]"              Linux: holds those keys (X11 names: F10, k, space, Left) while the step's
                                           press plays (the game reads the keyboard's state, which on Windows only a
                                           real key sets)
+  "menu_keys": ["<key>", ...]            keys tapped one after another for the settings menu's navigation (Up,
+                                          Down, Left, Right, Return, Escape, F10) before the step's press, which
+                                          lets the menu see them: on Windows as window messages (what ImGui reads;
+                                          not the keyboard's state, which only a real key sets: F10 and Escape do
+                                          nothing there), on Linux as keys of the run's own display; an until's
+                                          "poll_keys" taps them before each poll
+  "exits": <seconds>                      the step's press ends the game: it must end by itself within that time
+                                          with exit code 0, and the settings file and the saves (hdd) must be byte
+                                          for byte as they were when the step began (or at the step marked
+                                          "files_kept": true before it); give it "capture": false, "state": false
   "settings_file": {"<key>": <value>}     changes the settings file first, as the launcher kept open beside the game
                                           does (null takes a key out); the game looks at it about twice a second
   "settings_text": "<text>"               the settings file's whole text first, as written (a broken one, say)
@@ -364,6 +374,17 @@ if not LINUX:
     def keys(hwnd, names, down):
         return "keys need Linux: the game reads the keyboard's state, which on Windows only a real key sets"
 
+    VKS = {"Up": 0x26, "Down": 0x28, "Left": 0x25, "Right": 0x27, "Return": 0x0D, "Escape": 0x1B, "F10": 0x79}
+
+    def tap_keys(hwnd, names):
+        """keys pressed and let go, by window messages: what ImGui's navigation reads (never the real keyboard)"""
+        for name in names:
+            if name not in VKS:
+                return f"menu_keys: no key {name!r} ({', '.join(VKS)})"
+            user32.PostMessageW(hwnd, 0x0100, VKS[name], 1)  # WM_KEYDOWN, a repeat count of 1
+            user32.PostMessageW(hwnd, 0x0101, VKS[name], 1 | 0xC0000000)  # WM_KEYUP
+        return None
+
     def close_window(proc, hwnd):
         if hwnd:
             user32.PostMessageW(hwnd, 0x0010, 0, 0)  # WM_CLOSE
@@ -516,6 +537,13 @@ else:
         if down:
             subprocess.run(["xdotool", "windowfocus", "--sync", str(win)], capture_output=True)
         r = subprocess.run(["xdotool", "keydown" if down else "keyup", "--window", str(win)] + names.split("+"),
+                           capture_output=True, text=True)
+        return r.stderr.strip() or None
+
+    def tap_keys(win, names):
+        """keys pressed and let go one after another on the run's own display, the window given the focus first"""
+        subprocess.run(["xdotool", "windowfocus", "--sync", str(win)], capture_output=True)
+        r = subprocess.run(["xdotool", "key", "--delay", "60", "--window", str(win)] + list(names),
                            capture_output=True, text=True)
         return r.stderr.strip() or None
 
@@ -1281,6 +1309,7 @@ class Game:
         self.proc = subprocess.Popen([str(folder / (("Castlevania" if installed else self.exe) + EXE))], cwd=folder,
                                      env=env)
         self.n = 0
+        self.kept = None  # a step's "exits": the files kept as they were (kept_files)
         self.hwnd = None
         self.dialog = None  # a message box's text, shown instead of the game
         self.first_start = None  # seconds the game code took to build, when it was built
@@ -1459,27 +1488,35 @@ def late_grace(entries):
 
 
 def poll_until(game, expr, timeout, poll, poll_by, state, settings=None, shots=None, extra=None, why=None,
-               deadline=None, stable=1):
+               deadline=None, stable=1, keys=None):
     """plays poll (or the poll_by entries whose expression holds) until expr holds; the state, seconds, an error.
     The expressions see the state after each poll, prev (the state before the first), and as a step's expects do,
     settings, shots (the run's shots so far) and extra (release). A timeout's error says why's value in the last
     state (where the game was instead: its screen, say); deadline (time.monotonic()) is the scenario's watchdog,
     which ends the wait first when it comes before the timeout. stable: the polls in a row expr must hold after
     (a page settled, not one passed through). The time is looked at before each poll is sent and when its state
-    comes: a state that holds but came back past the time (and its command's own length) is late, and fails"""
+    comes: a state that holds but came back past the time (and its command's own length) is late, and fails. keys:
+    tapped for the settings menu before each poll (tap_keys, a step's "poll_keys")"""
     limit = time.monotonic() + timeout
     watchdog = deadline is not None and deadline < limit
     limit = min(limit, deadline) if deadline is not None else limit
     seconds, prev, run = 0, state, 0
 
     def held(e, st):
-        return holds(e, st, prev, {}, {}, settings, shots, extra)[0]
+        more = extra
+        if "menu_" in e:  # the settings menu as it last drew, read again at each poll (quit-pad)
+            more = dict(extra or {}, menu_controls=game.menu_controls(), menu_texts=game.menu_texts(),
+                        menu_places=game.menu_places())
+        return holds(e, st, prev, {}, {}, settings, shots, more)[0]
     while True:
         entries = poll or "30f:wait"
         for when, then in poll_by:
             if state and held(when, state):
                 entries = then
                 break
+        err = tap_keys(game.hwnd, keys) if keys else None
+        if err:
+            return state, seconds, err
         state, s, err = game.play(entries, limit=limit)
         seconds += s or 0
         late = time.monotonic() > limit + late_grace(entries)
@@ -1959,6 +1996,33 @@ def make_fixture(scenario, folder):
         shutil.copyfile(Path(__file__).resolve().parent / src, to)
 
 
+def kept_files(folder):
+    """the settings file's and the saves' (hdd) bytes' SHA-256 by their paths: what a game that ends must leave so"""
+    out = {}
+    for p in [folder / "castlevania.toml"] + sorted((folder / "hdd").rglob("*")):
+        if p.is_file():
+            out[p.relative_to(folder).as_posix()] = hashlib.sha256(p.read_bytes()).hexdigest()
+    return out
+
+
+def ended_by_itself(game, seconds):
+    """a step's "exits": the game ended by itself within seconds, with code 0, its files as kept (game.kept); the
+    errors"""
+    end = time.time() + seconds
+    while game.alive() and time.time() < end:
+        time.sleep(0.1)
+    if game.alive():
+        return [f"the game did not end by itself within {seconds} s"]
+    code = game.proc.poll()
+    errors = [] if code == 0 else [f"the game ended with exit code {code}"]
+    now = kept_files(game.folder)
+    changed = sorted(n for n in set(now) | set(game.kept or {}) if now.get(n) != (game.kept or {}).get(n))
+    if changed:
+        errors.append("changed as the game ended: " + ", ".join(changed))
+    print(f"        the game ended by itself (code {code}), {len(now)} files kept")
+    return errors
+
+
 def end_game(game, results, clean_exit=False):
     """the game closed; an end row in results (and True) when it left crash dumps (failed), was killed for not
     closing or ended with another code than 0 (failed where clean_exit, the test being about the game closing, a
@@ -2170,7 +2234,8 @@ def play_steps(game, scenario, settings, shots, run, results):
             state, seconds, err = poll_until(game, step["until"], step.get("timeout", 60), step.get("poll"),
                                              step.get("poll_by", []), prev, settings, screens,
                                              {"release": scenario.get("release") or "usa"},
-                                             step.get("why", scenario.get("why")), deadline, step.get("stable", 1))
+                                             step.get("why", scenario.get("why")), deadline, step.get("stable", 1),
+                                             step.get("poll_keys"))
         elif "route" in step:
             route = json.loads((ROUTES / f"{step['route']}.json").read_text())
             route_boxes = []
@@ -2219,7 +2284,18 @@ def play_steps(game, scenario, settings, shots, run, results):
                 err = keys(game.hwnd, held, True)
                 if err:
                     r["errors"].append(err)
-            if not clicks:
+            if step.get("files_kept") or ("exits" in step and game.kept is None):
+                game.kept = kept_files(game.folder)
+            if step.get("menu_keys"):
+                err = tap_keys(game.hwnd, step["menu_keys"])
+                if err:
+                    r["errors"].append(err)
+            if "exits" in step:
+                state, seconds, err = game.play(step["press"])
+                if err and err.startswith("the game exited"):
+                    err = None
+                r["errors"] += ended_by_itself(game, step["exits"])
+            elif not clicks:
                 state, seconds, err = game.play(step["press"])
             if held:  # let go, and a few frames for the game to see it before the next step's keys
                 keys(game.hwnd, held, False)

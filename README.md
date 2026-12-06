@@ -430,6 +430,7 @@ puts it back. While the menu is open the game gets no input but a controller's
 right stick, which turns the camera, to look at what a setting changes; Escape, the menu key or L3 + R3 closes it. A
 controller runs it all: the d-pad (or left stick) moves and A chooses, LB and RB turn its pages, B or Start closes it,
 and the buttons held as it closes do not reach the game. By Calm-Consideration41.
+**Quit game**, at its foot between Reset to defaults and Close (a power sign where its words do not fit), closes the game as closing its window does, after a question (No first): progress since the last save is lost. For a controller alone in full screen (issue 39).
 
 ### Display
 - **Any Resolution** - Renders at your display's resolution instead of 640x480.
