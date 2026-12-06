@@ -85,14 +85,19 @@ public:
         const Spot& s = it->second;
         // not drawn (its id 0 then) or out of sight: scrolled to, the click asked for again
         if (!s.shown && s.scroll) {
-            float view = s.scroll->InnerRect.GetHeight();
-            float to = s.scroll->Scroll.y + (s.y - s.scroll->InnerRect.Min.y) - view * 0.3f;
-            ImGui::SetScrollY(s.scroll, std::clamp(to, 0.0f, s.scroll->ScrollMax.y));
+            ScrollTo(s);
             return false;
         }
         if (!s.id) return false;
         ImGui::ActivateItemByID(s.id);
         return true;
+    }
+    // the control of that name scrolled into sight as Click does: false while it is not in sight yet (ask again)
+    bool Reveal(const std::string& name) const {
+        auto it = last_.find(name);
+        if (it == last_.end()) return false;
+        if (!it->second.shown && it->second.scroll) ScrollTo(it->second);
+        return it->second.shown;
     }
 
 private:
@@ -112,6 +117,12 @@ private:
         bool shown = true;              // drawn in sight
         ImVec2 a, b;                    // its rectangle
     };
+    // its window scrolled so that it sits a third of the way down
+    static void ScrollTo(const Spot& s) {
+        float view = s.scroll->InnerRect.GetHeight();
+        float to = s.scroll->Scroll.y + (s.y - s.scroll->InnerRect.Min.y) - view * 0.3f;
+        ImGui::SetScrollY(s.scroll, std::clamp(to, 0.0f, s.scroll->ScrollMax.y));
+    }
     std::string file_, frame_, written_, texts_;
     std::unordered_set<std::string> said_;
     std::unordered_map<std::string, Spot> ids_, last_;

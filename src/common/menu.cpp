@@ -53,6 +53,7 @@ bool g_launcher_keep_open = false;  // the launcher's, kept when the game writes
 bool g_lament_save = false;  // as with a Lament of Innocence save on the PS2's memory card (hooks.cpp)
 extern bool g_devil_chart_progress;
 uint32_t g_evo_crystals = 1;  // what an Evo Crystal a devil takes counts as: 1 (the game's), 2, 4, 8 (hooks.cpp)
+extern bool g_skeleton_no_exp;  // level 1 Skeletons give no EXP (game/hooks.cpp)
 bool g_ps2_stick = true;     // the sticks as the PS2 read them, without the Xbox's dead zone by axis (hooks.cpp)
 bool g_invert_camera_x = false;  // the right stick turns the camera the other way across (keyboard.cpp)
 bool g_invert_camera_y = false;  // and up and down
@@ -159,6 +160,7 @@ struct MouseClick {
     std::string control;  // asked, under m
     int button = 0;       // ImGui's: 0 left, 1 right, 2 middle
     int frame = -1;       // its frame, -1 none
+    int waited = 0;       // frames waited for the control to be scrolled into sight
     ImVec2 at;
 } g_mouse;
 
@@ -890,6 +892,10 @@ void GameTab(bool& save) {
                                        "evolution, for the late forms that want 70 to 100 crystals of a kind. 1x: "
                                        "one, as in the game."));
     save |= Choice<uint32_t>("##evo", g_evo_crystals, {1, 2, 4, 8}, {Raw("1x"), Raw("2x"), Raw("4x"), Raw("8x")});
+    Row(T("Level 1 Skeletons give no EXP"), T("As in the first PS2 release: Evo Crystals and Devil ability "
+                                              "progress can be gathered from them without Hector or the Devil "
+                                              "levelling up."));
+    save |= Check("##skeleton_no_exp", &g_skeleton_no_exp);
     ImGui::EndTable();
 }
 
@@ -1064,6 +1070,7 @@ void Defaults() {
     g_lament_save = false;
     g_devil_chart_progress = false;
     g_evo_crystals = 1;
+    g_skeleton_no_exp = false;
     g_ps2_stick = true;
     g_invert_camera_x = g_invert_camera_y = false;
     g_fov = 100;
@@ -1328,10 +1335,17 @@ void PlayMouse() {
         if (g_mouse.control.empty() || !g_open) return;
         ImVec2 a, b;
         if (!g_marks.Where(g_mouse.control, a, b)) {
+            // out of sight: scrolled to first, as click= does (a page's later rows at a small size)
+            if (++g_mouse.waited <= 60) {
+                g_marks.Reveal(g_mouse.control);
+                return;
+            }
             LOGE("menu: no %s to click with the mouse", g_mouse.control.c_str());
             g_mouse.control.clear();
+            g_mouse.waited = 0;
             return;
         }
+        g_mouse.waited = 0;
         g_mouse.at = {(a.x + b.x) * 0.5f, (a.y + b.y) * 0.5f};
         g_mouse.frame = 0;
     }

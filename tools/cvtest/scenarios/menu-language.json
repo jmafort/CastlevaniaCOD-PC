@@ -61,7 +61,7 @@
       "shot": "game",
       "stop_on_fail": false,
       "expect": [
-        "'evo' in menu_controls and 'devil_chart_progress' in menu_controls",
+        "'evo' in menu_controls and 'devil_chart_progress' in menu_controls and 'skeleton_no_exp' in menu_controls",
         "menu_text_overflow == 0",
         "{'en': 'Game', 'pt-BR': 'Jogo', 'es': 'Juego', 'it': 'Gioco', 'ru': 'Игра', 'fr': 'Jeu', 'de': 'Spiel'}[(saved.launcher_language or 'en')] in menu_texts",
         "{'en': 'SOUND', 'pt-BR': 'SOM', 'es': 'SONIDO', 'it': 'AUDIO', 'ru': 'ЗВУК', 'fr': 'SON', 'de': 'TON'}[(saved.launcher_language or 'en')] in menu_texts",

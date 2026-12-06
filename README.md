@@ -688,6 +688,10 @@ background first); the size pictures load at applies from the next start.
   once it has enough crystals of one kind (40 to 100, by its form; the kind is the weapon Hector fought with), so the
   late forms come much sooner: at 8x a devil 8 short of its evolution takes it with the next crystal. Only the count
   changes: the evolutions and what the devils learn are the game's.
+- **Level 1 Skeletons give no EXP** - As in the first PS2 release, the level 1 Skeletons give Hector and the
+  summoned Devil 0 EXP instead of 1 (off by default; the launcher's or the in-game menu's Game page;
+  `skeleton_no_exp = true`), so Evo Crystals and the Devil's ability progress can be gathered from them without either
+  levelling up. Their drops, crystals, ability points and the enemy list's count stay the game's (issue 40).
 - **Crazy Mode and Trevor Mode** - Name a new game `@CRAZY` for Crazy mode (harder enemies) or `@TREVOR` to play as
   Trevor Belmont, with his whip and sub-weapons. The game takes these names only once it has been beaten; here they
   work from the start. The `@` is on the last row of the name screen's letters. A beaten game is still not recorded

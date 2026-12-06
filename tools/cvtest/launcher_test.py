@@ -518,6 +518,7 @@ def main():
               ("display", "wide.0", "widescreen", False), ("display", "wide.2", "widescreen_aspect", 1610),
               ("game", "fps", "fps_counter", True), ("game", "evo.3", "evo_crystals", 8),
               ("game", "devil_chart_progress", "devil_chart_progress", True),
+              ("game", "skeleton_no_exp", "skeleton_no_exp", True),
               ("controls", "layout.1", "button_layout", 1), ("controls", "sprintstays", "sprint_stays", True)]
     la = None
     for page, control, key, value in checks:
@@ -533,7 +534,7 @@ def main():
     for key, value in (("display_mode", "borderless"), ("widescreen", True), ("widescreen_aspect", 169),
                        ("render_percent", 100),
                        ("anisotropic_filtering", 0), ("fps_counter", False), ("evo_crystals", 1), ("button_layout", 0),
-                       ("sprint_stays", False), ("devil_chart_progress", False),
+                       ("sprint_stays", False), ("devil_chart_progress", False), ("skeleton_no_exp", False),
                        ("launcher_language", "en"), ("release", EU)):
         if s.get(key) != value:
             errors.append(f"after Reset to defaults {key} is {s.get(key)!r}, not {value!r}")

@@ -1141,6 +1141,27 @@ inline constexpr Row kRows[] = {
       "formes, qui demandent de 70 à 100 cristaux d'un type. 1x : un, comme dans le jeu.",
       "Jeder Evo-Kristall, den ein Innocent Devil aufnimmt, zählt so oft für seine Entwicklung, für die späten "
       "Formen, die 70 bis 100 Kristalle einer Art brauchen. 1x: einer, wie im Spiel."}},
+    {{"Level 1 Skeletons give no EXP",
+      "Esqueletos de nível 1 não dão EXP",
+      "Los esqueletos de nivel 1 no dan EXP",
+      "Gli scheletri di livello 1 non danno EXP",
+      "Скелеты 1-го уровня не дают опыта",
+      "Les squelettes de niveau 1 ne donnent pas d'EXP",
+      "Skelette der Stufe 1 geben keine EXP"}},
+    {{"As in the first PS2 release: Evo Crystals and Devil ability progress can be gathered from them without Hector "
+      "or the Devil levelling up.",
+      "Como no primeiro lançamento do PS2: dá para juntar Cristais Evo e progresso de habilidades do Demônio com eles "
+      "sem que Hector ou o Demônio subam de nível.",
+      "Como en la primera versión de PS2: se pueden reunir cristales de evolución y progreso de habilidades del demonio "
+      "con ellos sin que Hector ni el demonio suban de nivel.",
+      "Come nella prima versione PS2: da loro si possono raccogliere Cristalli Evo e progressi delle abilità del demone "
+      "senza che Hector o il demone salgano di livello.",
+      "Как в первом выпуске для PS2: с них можно собирать кристаллы эволюции и прогресс навыков демона, не повышая "
+      "уровень ни Гектору, ни демону.",
+      "Comme dans la première version PS2 : on peut y récolter des Cristaux Évo et la progression des talents du démon "
+      "sans que Hector ou le démon ne montent de niveau.",
+      "Wie in der ersten PS2-Fassung: Evo-Kristalle und Fähigkeitsfortschritt des Teufels lassen sich an ihnen "
+      "sammeln, ohne dass Hector oder der Teufel aufsteigen."}},
     {{"Settings menu key",
       "Tecla do menu de configurações",
       "Tecla del menú de ajustes",

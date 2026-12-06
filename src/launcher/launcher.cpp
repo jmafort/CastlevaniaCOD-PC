@@ -4618,6 +4618,7 @@ struct Settings {
     bool lament_save = false;           // the Moai of a Lament of Innocence save (hooks.cpp)
     bool devil_chart_progress = false;
     uint32_t evo_crystals = 1;          // what an Evo Crystal counts as: 1 (the game's), 2, 4, 8 (hooks.cpp)
+    bool skeleton_no_exp = false;       // level 1 Skeletons give no EXP (hooks.cpp)
     bool ps2_stick = true;              // the sticks as the PS2 read them (hooks.cpp)
     bool invert_camera_x = false, invert_camera_y = false;  // the camera stick the other way (keyboard.cpp)
     bool new_camera = false;       // the experimental play camera (game/camera.cpp)
@@ -4708,6 +4709,7 @@ struct Settings {
         devil_chart_progress = rest["devil_chart_progress"].value_or(devil_chart_progress);
         evo_crystals = rest["evo_crystals"].value_or(evo_crystals);
         if (evo_crystals != 2 && evo_crystals != 4 && evo_crystals != 8) evo_crystals = 1;
+        skeleton_no_exp = rest["skeleton_no_exp"].value_or(skeleton_no_exp);
         ps2_stick = rest["ps2_stick"].value_or(ps2_stick);
         invert_camera_x = rest["invert_camera_x"].value_or(invert_camera_x);
         invert_camera_y = rest["invert_camera_y"].value_or(invert_camera_y);
@@ -4796,6 +4798,7 @@ struct Settings {
         rest.insert_or_assign("lament_save", lament_save);
         rest.insert_or_assign("devil_chart_progress", devil_chart_progress);
         rest.insert_or_assign("evo_crystals", int64_t(evo_crystals));
+        rest.insert_or_assign("skeleton_no_exp", skeleton_no_exp);
         rest.insert_or_assign("ps2_stick", ps2_stick);
         rest.insert_or_assign("invert_camera_x", invert_camera_x);
         rest.insert_or_assign("invert_camera_y", invert_camera_y);
@@ -6222,7 +6225,7 @@ private:
                std::to_string(s.keep_open) + "|" + std::to_string(s.menu_key) + "|" + std::to_string(s.texture_pack) +
                std::to_string(s.texture_pack_size) + std::to_string(s.texture_pack_materials) + "|" +
                std::to_string(s.button_layout) +
-               std::to_string(s.lament_save) + std::to_string(s.devil_chart_progress) + std::to_string(s.evo_crystals) + "|" + s.gpu + "|" + s.language + "|" + std::to_string(s.game_language) +
+               std::to_string(s.lament_save) + std::to_string(s.devil_chart_progress) + std::to_string(s.evo_crystals) + std::to_string(s.skeleton_no_exp) + "|" + s.gpu + "|" + s.language + "|" + std::to_string(s.game_language) +
                "|" + s.translation + std::to_string(s.translation_dub) +
                "|" + std::to_string(s.ps2_stick) + std::to_string(s.invert_camera_x) + std::to_string(s.invert_camera_y) +
                std::to_string(s.new_camera) + "|" + std::to_string(s.sprint) + std::to_string(s.sprint_stays) +
@@ -7274,6 +7277,11 @@ private:
                                                     "toward its evolution, for the late forms that want 70 to 100 "
                                                     "crystals of a kind. 1x: one, as in the game."));
         Segmented<uint32_t>("evo", settings_.evo_crystals, {1, 2, 4, 8}, {"1x", "2x", "4x", "8x"});
+        EndSetting();
+        BeginSetting(T("Level 1 Skeletons give no EXP"), T("As in the first PS2 release: Evo Crystals and "
+                                                           "Devil ability progress can be gathered from them "
+                                                           "without Hector or the Devil levelling up."));
+        ToggleRight("skeleton_no_exp", settings_.skeleton_no_exp);
         EndSetting();
         BeginSetting(T("Settings menu key"), T("Opens the in-game settings. Pick another if F10 does nothing on your keyboard "
                                                "(laptops often need Fn for it). L3 + R3 on a controller always works."));
