@@ -634,16 +634,16 @@ std::string GameStateJson() {
             // dumping the records through a cast on both releases, 2026-11-20, scratch-glyphs/audit-opus-7): +0x1C the
             // hearts its abilities spend (a Chain Punch 11), +0x18 their most, +0x14 written with it (its meaning not
             // known), +0xA4 a count that goes up as it acts, +0xBC and +0xC0 the abilities it has learned, +0xEC the one
-            // selected (Y casts it)
-            int32_t f14 = 0, most = 0, hearts = 0, a4 = 0, first = 0, second = 0, selected = 0;
-            Read(at + 0x14, f14), Read(at + 0x18, most), Read(at + 0x1C, hearts), Read(at + 0xA4, a4);
+            // selected (Y casts it); +0x10 its EXP (attribute 3, as Hector's: game/hooks.cpp, skeleton_no_exp)
+            int32_t f14 = 0, most = 0, hearts = 0, a4 = 0, first = 0, second = 0, selected = 0, exp = 0;
+            Read(at + 0x14, f14), Read(at + 0x18, most), Read(at + 0x1C, hearts), Read(at + 0xA4, a4), Read(at + 0x10, exp);
             Read(at + 0xBC, first), Read(at + 0xC0, second), Read(at + 0xEC, selected);
             char b[320];
             std::snprintf(b, sizeof(b),
                           "%s{\"id\":%u,\"kind\":%u,\"crystals\":[%d,%d,%d,%d,%d],\"hearts\":%d,\"hearts_max\":%d,"
-                          "\"f14\":%d,\"a4\":%d,\"abilities\":[%d,%d],\"selected\":%d,\"record\":%u}",
+                          "\"f14\":%d,\"a4\":%d,\"abilities\":[%d,%d],\"selected\":%d,\"record\":%u,\"exp\":%d}",
                           i > 1 ? "," : "", id, kind, c[0], c[1], c[2], c[3], c[4], hearts, most, f14, a4, first, second,
-                          selected, at);
+                          selected, at, exp);
             out += b;
         }
     }

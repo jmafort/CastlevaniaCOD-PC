@@ -258,6 +258,7 @@ AREAS_BY_SCENARIO = {
     "devil-chart": ("devils",), "devil-chart-defeat": ("devils",),
     "invincible-vase": ("devils", "combat"), "steal-words": ("devils", "hud", "text-pc"),
     "hud-panel": ("hud", "devils"), "evo-crystals": ("devils",), "evo-crystals-usa": ("devils",),
+    "skeleton-exp": ("devils", "combat"),
     "hud-levelup": ("hud", "combat"), "levelup-text": ("hud", "text-pc", "widescreen"),
     "hud-boss": ("hud", "combat", "widescreen"), "shadow": ("shadows",), "texpack": ("texpack",),
     "texpack-drawn": ("texpack",), "texpack-live": ("texpack", "settings-menu"),
@@ -860,6 +861,10 @@ def tests():
                  test="evo-crystals-4x", needs=["eu", "save:user19eu"]),
         scenario("evo-crystals", *eu, "--set", "game_language=1", "--set", "evo_crystals=8",
                  test="evo-crystals-8x", needs=["eu", "save:user19eu"]),
+        # level 1 Skeletons give no EXP (issue 40): off, made live on, live off again, on both releases (the
+        # skeleton is type 7 on both, with a base of its own)
+        scenario("skeleton-exp", needs=["save:user19eu"]),
+        scenario("skeleton-exp", *eu, "--set", "game_language=1", test="skeleton-exp-eu", needs=["eu", "save:user19eu"]),
         # in a game of its own: Hector's level up comes from the knights only at his first level (a session's game may
         # have him at his second)
         scenario("hud-levelup"),

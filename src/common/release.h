@@ -44,6 +44,8 @@
 #define CV_SAVE_NUMBER CV_PICK(0033E670, 00340200)      // a number drawn in a save slot (hooks.cpp, the hours)
 #define CV_FOG CV_PICK(00012A90, 00012A20)              // the fog set
 #define CV_ADD_ATTRIBUTE CV_PICK(00151AF0, 001520C0)    // an attribute of Hector's or a devil's added to (hooks.cpp, crystals)
+#define CV_ENEMY_EXP CV_PICK(000906D0, 00090A20)        // an enemy type's EXP, given at its defeat (hooks.cpp, skeleton_no_exp)
+#define CV_ENEMY_ROW CV_PICK(000904D0, 00090820)        // an enemy type's row of the enemies' table
 #define CV_CAMERA_DISPATCH CV_PICK(00361410, 00363390)  // may skip the view build during a handoff
 #define CV_CAMERA_REQUEST CV_PICK(00303250, 00304A20)   // authored eye/look requests, before consumption
 #define CV_CAMERA_SPHERE CV_PICK(002FF390, 00300B60)    // sphere overlap against room geometry

@@ -46,6 +46,7 @@ extern bool g_menu_spread;                    // widescreen.cpp
 extern uint32_t g_sprint;                     // keyboard.cpp, read by game/hooks.cpp
 extern bool g_sprint_stays;                   // keyboard.cpp
 extern uint32_t g_evo_crystals;               // menu.cpp, read by game/hooks.cpp
+extern bool g_skeleton_no_exp;                // game/hooks.cpp: level 1 Skeletons give no EXP
 extern uint32_t g_speed_up;                   // keyboard.cpp
 extern bool g_title_combo;                    // keyboard.cpp
 extern bool g_mouse_camera;                   // keyboard.cpp
@@ -146,6 +147,7 @@ const app::GameInfo app::kGame = {
                 {"lament_save", &g_lament_save, nullptr},
                 {"devil_chart_progress", &g_devil_chart_progress, nullptr},
                 {"evo_crystals", nullptr, &g_evo_crystals},
+                {"skeleton_no_exp", &g_skeleton_no_exp, nullptr},
                 {"game_language", nullptr, &g_game_language},
                 {"ps2_stick", &g_ps2_stick, nullptr},
                 {"invert_camera_x", &g_invert_camera_x, nullptr},

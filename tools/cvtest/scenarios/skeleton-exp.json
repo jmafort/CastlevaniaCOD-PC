@@ -1,0 +1,113 @@
+{
+  "name": "skeleton-exp",
+  "after": "title-continue.json",
+  "save": "user19eu",
+  "needs": [
+    "save:user19eu"
+  ],
+  "env": {
+    "CV_EXP_TRACE": "1"
+  },
+  "settings": {
+    "skeleton_no_exp": false
+  },
+  "note": "Issue 40, skeleton_no_exp: DJBLOPA's user19eu save with Devil 5 out, in 5.3's hall of level 1 Skeletons (enemy type 7: 1 EXP on both releases; the USA one floors 0.85 to 1, the European one has base 100). Each phase fights until the Devil's ability points (a4: (level + 5) / 10 + 1 = 1 a Skeleton) rise, the defeats' EXP read from the log (CV_EXP_TRACE, game/hooks.cpp). Off: Hector's EXP rises by exactly the traced EXP and the Devil's too. Made live on (the live set, as the menu): 0 for Hector and the Devil, the ability points as off. Made live off again: EXP as at first.",
+  "steps": [
+    {
+      "until": "player.active and not loading and not modal and not cutscene and name == 'DJBLOPA'",
+      "timeout": 60
+    },
+    {
+      "press": "0:warp=5.3,10f:wait:20f",
+      "note": "the hall of skeletons"
+    },
+    {
+      "until": "room == 3 and player.active and not loading and not cutscene",
+      "timeout": 50,
+      "poll_by": [
+        ["cutscene", "0:start,45f:wait"],
+        ["menu", "0:b,30f:wait"]
+      ]
+    },
+    {
+      "press": "0f:wait:30f",
+      "shot": "off",
+      "expect": [
+        "len(enemies) > 0",
+        "devil_out.id == 5",
+        "not settings.skeleton_no_exp",
+        "[d for d in evo.devils if d.id == 5][0].exp is not None"
+      ],
+      "note": "off, as the game is"
+    },
+    {
+      "until": "[d for d in evo.devils if d.id == 5][0].a4 > [d for d in shots['off'].state.evo.devils if d.id == 5][0].a4",
+      "poll": "0:heal,0:fight:500",
+      "timeout": 200,
+      "poll_by": [
+        ["room == 3 and len(enemies) == 0 and player.active and not loading and not cutscene", "0:warp=5.3,10f:wait:120f"],
+        ["cutscene", "0:start,45f:wait"],
+        ["menu", "0:b,30f:wait"]
+      ],
+      "expect": [
+        "len(found(log, r'exp: type 7 from 0x[0-9A-F]+: 1$')) >= 1",
+        "len(found(log, r'skeleton_no_exp')) == 0",
+        "player.exp - shots['off'].state.player.exp == total(log, r'exp: type \\d+ from 0x[0-9A-F]+: (\\d+)')",
+        "[d for d in evo.devils if d.id == 5][0].exp > [d for d in shots['off'].state.evo.devils if d.id == 5][0].exp",
+        "[d for d in evo.devils if d.id == 5][0].a4 - [d for d in shots['off'].state.evo.devils if d.id == 5][0].a4 == len(found(log, r'exp: type 7 from'))"
+      ],
+      "note": "off: Hector gets the traced EXP, the Devil EXP and one ability point a Skeleton"
+    },
+    {
+      "press": "0:set=skeleton_no_exp=true,0f:wait:6f",
+      "shot": "on",
+      "expect": [
+        "len(found(log, r'live: skeleton_no_exp = true')) == 1"
+      ],
+      "note": "on, live, as the menu's box does"
+    },
+    {
+      "until": "[d for d in evo.devils if d.id == 5][0].a4 > [d for d in shots['on'].state.evo.devils if d.id == 5][0].a4",
+      "poll": "0:heal,0:fight:500",
+      "timeout": 200,
+      "poll_by": [
+        ["room == 3 and len(enemies) == 0 and player.active and not loading and not cutscene", "0:warp=5.3,10f:wait:120f"],
+        ["cutscene", "0:start,45f:wait"],
+        ["menu", "0:b,30f:wait"]
+      ],
+      "expect": [
+        "len(found(log, r'exp: type 7 from 0x[0-9A-F]+: 0 \\(skeleton_no_exp\\)$')) >= 1",
+        "len(found(log, r'exp: type 7 from')) == len(found(log, r'exp: type \\d+ from'))",
+        "player.exp == shots['on'].state.player.exp",
+        "[d for d in evo.devils if d.id == 5][0].exp == [d for d in shots['on'].state.evo.devils if d.id == 5][0].exp",
+        "[d for d in evo.devils if d.id == 5][0].a4 - [d for d in shots['on'].state.evo.devils if d.id == 5][0].a4 == len(found(log, r'exp: type 7 from'))"
+      ],
+      "note": "on: 0 for Hector and the Devil, an ability point a Skeleton as off"
+    },
+    {
+      "press": "0:set=skeleton_no_exp=false,0f:wait:6f",
+      "shot": "off-again",
+      "expect": [
+        "len(found(log, r'live: skeleton_no_exp = false')) == 1"
+      ],
+      "note": "off again, live"
+    },
+    {
+      "until": "[d for d in evo.devils if d.id == 5][0].a4 > [d for d in shots['off-again'].state.evo.devils if d.id == 5][0].a4",
+      "poll": "0:heal,0:fight:500",
+      "timeout": 200,
+      "poll_by": [
+        ["room == 3 and len(enemies) == 0 and player.active and not loading and not cutscene", "0:warp=5.3,10f:wait:120f"],
+        ["cutscene", "0:start,45f:wait"],
+        ["menu", "0:b,30f:wait"]
+      ],
+      "expect": [
+        "len(found(log, r'exp: type 7 from 0x[0-9A-F]+: 1$')) >= 1",
+        "len(found(log, r'skeleton_no_exp')) == 0",
+        "player.exp - shots['off-again'].state.player.exp == total(log, r'exp: type \\d+ from 0x[0-9A-F]+: (\\d+)')",
+        "[d for d in evo.devils if d.id == 5][0].exp > [d for d in shots['off-again'].state.evo.devils if d.id == 5][0].exp"
+      ],
+      "note": "off again: EXP as at first"
+    }
+  ]
+}

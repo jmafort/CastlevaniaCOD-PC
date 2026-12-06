@@ -2508,6 +2508,7 @@ GAME_DEFAULTS = {"render_percent": 100, "anisotropic_filtering": 0, "vsync": Tru
                  "speed_up": 2, "button_layout": 0, "sprint_stays": False, "title_combo": False, "mouse_camera": False,
                  "mouse_sensitivity": 100, "new_camera": False, "mouse_smoothing": 0, "volume": 100,
                  "music_volume": 100, "effects_volume": 100, "ray_tracing": 0, "evo_crystals": 1, "devil_chart_progress": False,
+                 "skeleton_no_exp": False,
                  "boom_fade": True, "boom_weapon_fade": True}
 # settings a session's parts have the same, from the game's start: those it reads only then (keyboard.cpp's live set=
 # refuses texture_pack_size; the translation and its dub, whose files the game takes at its start), and texture_pack,

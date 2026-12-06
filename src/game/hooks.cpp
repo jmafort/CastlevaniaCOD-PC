@@ -277,6 +277,66 @@ X86_FUNC(CV_HOOK(CV_ADD_ATTRIBUTE)) {
     CV_ORIGINAL(CV_ADD_ATTRIBUTE)(ctx, base);
 }
 
+// Level 1 Skeletons give no EXP (skeleton_no_exp, issue 40). An enemy's defeat (sub_0008F480) asks sub_000906D0 for
+// its type's EXP: its row of the enemies' table (sub_000904D0: base EXP at +0x9C, level at +0x64) times the level's
+// factor (the level table's +4) times 0.01, rounded. The level 1 Skeleton is type 7, level 1 (factor 1): base 35
+// gives 0.85 and this release raises anything under 1 to 1; the European one has no such floor but base 100 (1.5),
+// so both give 1. The first PS2 release (SLUS_211.68) has base 35 and no floor: 0. Hector gets that (sub_00336A60:
+// his attribute 3) and so does the Devil out beside him (sub_00145290). With the
+// setting on, the level 1 Skeleton's type gets 0 from it, read here each time, so the setting takes effect at once
+// and nothing is written into the game's data or a save; its drops, Evo Crystals, the Devil's ability points and
+// chart counters (sub_001452C0, by its level) and the bestiary's count are the defeat's own and stay as they are. The
+// enemy list's page reads the same EXP (sub_00092240) and shows 0 for it then too. CV_EXP_TRACE=1 logs each defeat's
+// and the whole table's figures once (tests).
+bool g_skeleton_no_exp = false;  // menu.cpp, game_info.cpp
+
+namespace {
+constexpr uint32_t kLevel1Skeleton = 7;  // its enemy type in both releases; its row (118) is no other type's
+
+uint32_t CallWith(const X86Context& ctx, uint8_t* base, void (*f)(X86Context&, uint8_t*), uint32_t argument) {
+    X86Context call = ctx;
+    call.esp -= 64;
+    std::memcpy(base + call.esp + 4, &argument, 4);
+    f(call, base);
+    return call.eax;
+}
+}  // namespace
+
+X86_EXTERN_FUNC(CV_ORIGINAL(CV_ENEMY_EXP));
+X86_EXTERN_FUNC(CV_ORIGINAL(CV_ENEMY_ROW));
+X86_FUNC(CV_HOOK(CV_ENEMY_EXP)) {
+    static const bool trace = std::getenv("CV_EXP_TRACE") != nullptr;
+    uint32_t type = 0;
+    std::memcpy(&type, base + ctx.esp + 4, 4);
+    if (trace) {
+        static std::once_flag once;
+        std::call_once(once, [&] {
+            uint32_t table = 0;
+            int16_t count = 0;
+            std::memcpy(&table, base + CV_PICK(0xAF75E4, 0xAFE9EC) + 8, 4);
+            if (table) std::memcpy(&count, base + table + 0x0A, 2);
+            for (uint32_t t = 0; table && t <= uint32_t(std::max<int16_t>(count, 0)); t++) {
+                uint32_t row = CallWith(ctx, base, CV_ORIGINAL(CV_ENEMY_ROW), t);
+                if (!row) continue;
+                int16_t level = 0;
+                int32_t exp_base = 0;
+                std::memcpy(&level, base + row + 0x64, 2);
+                std::memcpy(&exp_base, base + row + 0x9C, 4);
+                LOGR("exp: table type %u row %u (0x%X) level %d base %d -> %u", t, base[table + 0x10 + t], row, level,
+                     exp_base, CallWith(ctx, base, CV_ORIGINAL(CV_ENEMY_EXP), t));
+            }
+        });
+    }
+    CV_ORIGINAL(CV_ENEMY_EXP)(ctx, base);
+    uint32_t game = ctx.eax;
+    if (g_skeleton_no_exp && type == kLevel1Skeleton) ctx.eax = 0;
+    if (trace) {
+        uint32_t back = 0;
+        std::memcpy(&back, base + ctx.esp - 4, 4);  // the caller (the original's ret has taken it off)
+        LOGR("exp: type %u from 0x%X: %u%s", type, back, ctx.eax, ctx.eax != game ? " (skeleton_no_exp)" : "");
+    }
+}
+
 // The play time (the pause menu's Time, kept in the save): a u32 at the game block's +8 (sub_002F7180's), in 1/300 of a
 // second. Its tick (sub_002F7250) runs at each frame the game plays: it added 300 over the game's frame rate (the float
 // at 0x4476F8, 60: sub_00320B90 adds 5) and held the time to 99:59:59 (sub_00320B70 makes ((h * 60 + m) * 60 + s) *
