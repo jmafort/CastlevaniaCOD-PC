@@ -255,6 +255,7 @@ AREAS_BY_SCENARIO = {
     "sky-lid": ("camera", "view", "widescreen"), "qol": ("settings-menu", "input-pad", "widescreen"),
     "lockon": ("lockon", "hud", "camera"), "chain-punch": ("devils", "hud", "combat"),
     "big-bang": ("devils", "combat", "widescreen"),
+    "chair-feathers": ("camera", "view"),
     "devil-chart": ("devils",), "devil-chart-defeat": ("devils",),
     "invincible-vase": ("devils", "combat"), "steal-words": ("devils", "hud", "text-pc"),
     "hud-panel": ("hud", "devils"), "evo-crystals": ("devils",), "evo-crystals-usa": ("devils",),
@@ -806,6 +807,8 @@ def tests():
         # with DJBLOPA's save, which stays out of the repository)
         scenario("chain-punch", needs=["save:user19eu", "vendor"], env=folder_env("vendor", "CV_VENDOR_DIR")),
         scenario("big-bang", needs=["save:user19eu"]),
+        scenario("chair-feathers"),
+        scenario("chair-feathers", *eu, "--set", "game_language=3", test="chair-feathers-eu", needs=["eu"]),
         scenario("devil-chart", needs=["save:user19eu"]),
         scenario("devil-chart-defeat", needs=["save:user19eu"]),
         scenario("devil-chart-defeat", *eu, test="devil-chart-defeat-eu", needs=["eu", "save:user19eu"]),

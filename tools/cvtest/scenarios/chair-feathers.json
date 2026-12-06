@@ -1,0 +1,110 @@
+{
+  "name": "chair-feathers",
+  "after": "newgame.json",
+  "note": "Xbox issue 43. The center chair in Cordova Town checks a 23-bit collection mask on entry. Stand on either side, point the stock camera at the chair, and count light feather pixels beside its wooden frame. The rear check documents the enhancement requested by the player.",
+  "settings": {
+    "width": 720,
+    "height": 540,
+    "widescreen": false,
+    "new_camera": false,
+    "texture_pack": false,
+    "hud_edges": false,
+    "ps2_stick": false,
+    "antialiasing": 0,
+    "ambient_occlusion": 0,
+    "ray_tracing": 0
+  },
+  "steps": [
+    {
+      "until": "map == 11 and room == 11 and player.active and not loading",
+      "timeout": 50,
+      "poll_by": [
+        [
+          "map != 11 and release == 'eu'",
+          "0:poke=B23288/0x7C1FE3FF,3f:warp=11.11,30f:wait:120f"
+        ],
+        [
+          "map != 11",
+          "0:poke=B1B930/0x7C1FE3FF,3f:warp=11.11,30f:wait:120f"
+        ]
+      ],
+      "poll": "0f:wait:12f",
+      "note": "Set the prerequisite bits in this test process. The chair's own constructor sets the reward bit."
+    },
+    {
+      "press": "0:walk=-3000/-1900/60:7000",
+      "expect": [
+        "bot.results == ['reached']"
+      ]
+    },
+    {
+      "until": "abs(camera.heading - 3.04) < 0.055",
+      "poll": "0f:rs=1/0:3f,4f:wait:6f",
+      "timeout": 60
+    },
+    {
+      "press": "0f:wait:45f",
+      "shot": "front",
+      "find": {
+        "left": {
+          "box": [0.34, 0.17, 0.46, 0.35],
+          "min": [105, 105, 105]
+        },
+        "right": {
+          "box": [0.62, 0.17, 0.74, 0.35],
+          "min": [105, 105, 105]
+        }
+      },
+      "expect": [
+        "screen.find.left and screen.find.right and min(screen.find.left.n, screen.find.right.n) > 300"
+      ]
+    },
+    {
+      "press": "0:walk=-2050/-2200/60:7000",
+      "expect": [
+        "bot.results == ['reached']"
+      ]
+    },
+    {
+      "press": "0:walk=-2050/-3000/60:7000",
+      "expect": [
+        "bot.results == ['reached']"
+      ]
+    },
+    {
+      "press": "0:walk=-2100/-4050/60:7000",
+      "expect": [
+        "bot.results == ['reached']"
+      ]
+    },
+    {
+      "press": "0:walk=-3000/-4050/60:7000",
+      "expect": [
+        "bot.results == ['reached']"
+      ]
+    },
+    {
+      "until": "abs(camera.heading - 0.075) < 0.055",
+      "poll": "0f:rs=1/0:3f,4f:wait:6f",
+      "timeout": 60
+    },
+    {
+      "press": "0f:wait:45f",
+      "shot": "rear",
+      "find": {
+        "left": {
+          "box": [0.19, 0.17, 0.32, 0.35],
+          "min": [105, 105, 105]
+        },
+        "right": {
+          "box": [0.53, 0.17, 0.66, 0.35],
+          "min": [105, 105, 105]
+        }
+      },
+      "expect": [
+        "screen.find.left and screen.find.right and min(screen.find.left.n, screen.find.right.n) > 300"
+      ],
+      "note": "The chair should have light plumes on both sides from the rear. The unmodified Xbox mesh turns its culled faces toward this camera."
+    }
+  ]
+}
