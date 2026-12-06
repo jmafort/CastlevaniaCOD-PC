@@ -1,7 +1,7 @@
 {
   "name": "chair-feathers",
   "after": "newgame.json",
-  "note": "Xbox issue 43. The center chair in Cordova Town checks a 23-bit collection mask on entry. Stand on either side, point the stock camera at the chair, and count light feather pixels beside its wooden frame. The rear check documents the enhancement requested by the player.",
+  "note": "Issue 43. Unlock the Complete Chair in Cordova Town and count light plume pixels on both sides of its wooden frame from the front and rear.",
   "settings": {
     "width": 720,
     "height": 540,
@@ -99,12 +99,22 @@
         "right": {
           "box": [0.53, 0.17, 0.66, 0.35],
           "min": [105, 105, 105]
+        },
+        "wide_left": {
+          "box": [0.268, 0.17, 0.365, 0.35],
+          "min": [105, 105, 105]
+        },
+        "wide_right": {
+          "box": [0.523, 0.17, 0.62, 0.35],
+          "min": [105, 105, 105]
         }
       },
       "expect": [
-        "screen.find.left and screen.find.right and min(screen.find.left.n, screen.find.right.n) > 300"
+        "boom.on == settings.new_camera",
+        "settings.widescreen or (screen.find.left and screen.find.right and min(screen.find.left.n, screen.find.right.n) > 300)",
+        "not settings.widescreen or (screen.find.wide_left and screen.find.wide_right and min(screen.find.wide_left.n, screen.find.wide_right.n) > 300)"
       ],
-      "note": "The chair should have light plumes on both sides from the rear. The unmodified Xbox mesh turns its culled faces toward this camera."
+      "note": "Look beside the wooden back for both pale fans. The original draw inherits culling and loses both from this heading."
     }
   ]
 }

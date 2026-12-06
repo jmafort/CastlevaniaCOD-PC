@@ -43,6 +43,7 @@
 #define CV_MENU_NUMBER CV_PICK(0030F960, 00311170)      // a number drawn in the pause menu (hooks.cpp, the hours)
 #define CV_SAVE_NUMBER CV_PICK(0033E670, 00340200)      // a number drawn in a save slot (hooks.cpp, the hours)
 #define CV_FOG CV_PICK(00012A90, 00012A20)              // the fog set
+#define CV_MODEL_PART CV_PICK(00040E70, 00041080)       // draw one model part (chair.cpp)
 #define CV_ADD_ATTRIBUTE CV_PICK(00151AF0, 001520C0)    // an attribute of Hector's or a devil's added to (hooks.cpp, crystals)
 #define CV_ENEMY_EXP CV_PICK(000906D0, 00090A20)        // an enemy type's EXP, given at its defeat (hooks.cpp, skeleton_no_exp)
 #define CV_ENEMY_ROW CV_PICK(000904D0, 00090820)        // an enemy type's row of the enemies' table
@@ -56,6 +57,9 @@
 #define CV_GLOW_DRAW CV_PICK(0021F610, 0021FE40)        // and drawn, its draw callback (hooks.cpp, tests)
 
 namespace cv {
+
+inline constexpr uint32_t kDarResource = CV_PICK(0x36430, 0x365C0);    // look up a loaded DAR resource by ID
+inline constexpr uint32_t kModelCull = CV_PICK(0xAA6320, 0xAAD730);  // model renderer's cached cull enable
 
 inline constexpr bool kEurope = CV_PICK(false, true);
 
