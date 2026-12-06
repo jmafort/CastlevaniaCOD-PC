@@ -2832,16 +2832,16 @@ Failed Tar(const fs::path& zip, const fs::path& into, const std::vector<std::wst
     if (si.lpAttributeList) DeleteProcThreadAttributeList(si.lpAttributeList);
     if (pipe_out) CloseHandle(pipe_out);  // ours: the pipe ends with tar
     if (nul != INVALID_HANDLE_VALUE) CloseHandle(nul);
-    // what tar wrote so far (all: to the pipe's end, once tar has ended)
-    auto drain = [&](bool all) {
+    // what tar wrote so far: only what is in the pipe already, never a read that waits. Once tar has ended all it
+    // wrote is there, and a read to the pipe's end would wait on any other program that got hold of the pipe's
+    // writing end (one started by another of the launcher's threads at that moment) for as long as it runs
+    auto drain = [&] {
         if (!pipe_in) return;
         char buf[4096];
         for (;;) {
             DWORD ready = 0, got = 0;
-            if (!all && (!PeekNamedPipe(pipe_in, nullptr, 0, nullptr, &ready, nullptr) || !ready)) return;
-            DWORD want = all ? DWORD(sizeof(buf)) : std::min<DWORD>(ready, sizeof(buf));
-            if (!ReadFile(pipe_in, buf, want, &got, nullptr) || !got)
-                return;
+            if (!PeekNamedPipe(pipe_in, nullptr, 0, nullptr, &ready, nullptr) || !ready) return;
+            if (!ReadFile(pipe_in, buf, std::min<DWORD>(ready, sizeof(buf)), &got, nullptr) || !got) return;
             said.append(buf, got);
             if (said.size() > (16u << 10)) said.erase(0, said.size() - (16u << 10));
         }
@@ -2851,14 +2851,14 @@ Failed Tar(const fs::path& zip, const fs::path& into, const std::vector<std::wst
         return {e == ERROR_FILE_NOT_FOUND || e == ERROR_PATH_NOT_FOUND ? Failure::NoTar : Failure::Unpack, e};
     }
     while (WaitForSingleObject(pi.hProcess, 100) == WAIT_TIMEOUT) {
-        drain(false);
+        drain();
         if (cancel && cancel->stop) {
             TerminateProcess(pi.hProcess, 1);
             WaitForSingleObject(pi.hProcess, 5000);
             break;
         }
     }
-    drain(WaitForSingleObject(pi.hProcess, 0) == WAIT_OBJECT_0);
+    drain();
     if (pipe_in) CloseHandle(pipe_in);
     DWORD code = 1;
     GetExitCodeProcess(pi.hProcess, &code);
