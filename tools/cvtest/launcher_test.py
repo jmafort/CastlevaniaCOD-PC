@@ -150,10 +150,17 @@ class Launcher:
             raise
 
     def read(self):
-        try:
-            return json.loads(self.state.read_text(encoding="utf-8"))
-        except (OSError, ValueError):
-            return {}
+        """the launcher's state file; {} while there is none. The launcher writes it anew as it draws, so a read can
+        land in the middle of one: a file there but not whole (or held for that moment) is read again a few times,
+        instead of a test taking the empty answer for "nothing drawn" (the sidebar note's words, KeyError 'controls')"""
+        for _ in range(10):
+            try:
+                return json.loads(self.state.read_text(encoding="utf-8"))
+            except FileNotFoundError:
+                return {}
+            except (OSError, ValueError):
+                time.sleep(0.02)
+        return {}
 
     def control(self, name, timeout=5):
         return wait(lambda: self.read().get("controls", {}).get(name), timeout)
