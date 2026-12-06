@@ -100,9 +100,17 @@ if(WIN32)
 # CastlevaniaLauncherTest, beside it: the same launcher built for the tests alone (CV_LAUNCHER_TEST: CV_UPDATE_FROM
 # names the release list's server, tools/cvtest/update_fail_test.py). release.bat and tools/linux/release.sh build and
 # pack CastlevaniaLauncher by name, never this one
+# miniz 3.0.2 (MIT), a zip reader built into the launcher: it unpacks a download itself when Windows' tar.exe is
+# missing or fails (issue 38). Its release zip, pinned by SHA-256; its two amalgamated files alone are used
+FetchContent_Declare(miniz URL https://github.com/richgel999/miniz/releases/download/3.0.2/miniz-3.0.2.zip
+    URL_HASH SHA256=ada38db0b703a56d3dd6d57bf84a9c5d664921d870d8fea4db153979fb5332c5 DOWNLOAD_EXTRACT_TIMESTAMP TRUE
+    SOURCE_SUBDIR none)
+FetchContent_MakeAvailable(miniz)
+set_source_files_properties(${miniz_SOURCE_DIR}/miniz.c PROPERTIES COMPILE_OPTIONS -w)
 foreach(launcher CastlevaniaLauncher CastlevaniaLauncherTest)
 add_executable(${launcher} WIN32
     src/launcher/launcher.cpp
+    ${miniz_SOURCE_DIR}/miniz.c
     ${CMAKE_CURRENT_BINARY_DIR}/releases.cpp
     ${XBE_SDK_DIR}/runtime/kernel/disc.cpp
     ${imgui_SOURCE_DIR}/imgui.cpp
@@ -112,8 +120,11 @@ add_executable(${launcher} WIN32
     ${imgui_SOURCE_DIR}/backends/imgui_impl_win32.cpp
     ${imgui_SOURCE_DIR}/backends/imgui_impl_dx11.cpp)
 target_include_directories(${launcher} PRIVATE ${XBE_SDK_DIR}/runtime)
-target_include_directories(${launcher} SYSTEM PRIVATE ${imgui_SOURCE_DIR})
+target_include_directories(${launcher} SYSTEM PRIVATE ${imgui_SOURCE_DIR} ${miniz_SOURCE_DIR})
 target_compile_definitions(${launcher} PRIVATE UNICODE _UNICODE _CRT_SECURE_NO_WARNINGS)
+# miniz's reading alone: no stdio, no clock, no compression, none of zlib's names
+target_compile_definitions(${launcher} PRIVATE MINIZ_NO_STDIO MINIZ_NO_TIME MINIZ_NO_DEFLATE_APIS
+                           MINIZ_NO_ZLIB_COMPATIBLE_NAMES)
 target_compile_options(${launcher} PRIVATE -Wno-nontrivial-memcall)  # Dear ImGui's own sources
 # words.h checks every row of its phrases while compiling: more steps than clang allows by default
 target_compile_options(${launcher} PRIVATE -fconstexpr-steps=8388608)

@@ -23,6 +23,8 @@
 #include <wincodec.h>
 #include <wininet.h>
 #include <wrl/client.h>
+
+#include "miniz.h"  // the zip reader for a download Windows' tar did not unpack (Unzip)
 #else
 // Linux: an SDL window drawn with OpenGL, the graphics cards Vulkan's, pictures stb's (the SDK's linux/)
 #include <SDL3/SDL.h>
@@ -1373,13 +1375,14 @@ enum class Failure {
     NoStart,   // Linux: curl or wget there, but not started (not allowed, no memory): the system's error
     Rollback,  // the update's files not put in place, and what it had moved not all put back: what is still to be put
                // back is in update/previous (the error of the roll-back's step that failed last)
+    Unzip,     // Windows: tar missing or failed, and the launcher's own unpacking (Unzip) failed too: its error
     Stopped,   // the launcher closed meanwhile
 };
 // each by name, for the tests' report (--fetch, --update-apply's check.txt) and CV_NOTE_SHOW
 constexpr const char* kFailureNames[] = {"none",    "connect", "status",   "cut",      "disk-full", "folder",
                                          "digest",  "no-tar",  "unpack",   "copy",     "no-tool",   "package",
                                          "place",   "restart", "busy",     "refused",  "no-start",  "rollback",
-                                         "stopped"};
+                                         "unzip",   "stopped"};
 static_assert(std::size(kFailureNames) == size_t(Failure::Stopped) + 1);
 struct Failed {
     Failure why = Failure::None;
@@ -1954,6 +1957,7 @@ std::string Say(const Failed& f) {
             return T(CV_WIN_LINUX("Windows' tar.exe, which unpacks the download, is missing.",
                                   "The system's tar, which unpacks the download, is missing."));
         case Failure::Unpack: return F("The download could not be unpacked (error {}).", {n});
+        case Failure::Unzip: return F("Neither tar nor the launcher could unpack the download (error {}).", {n});
         case Failure::Copy: return F("The files could not be copied into the game's folder (error {}).", {n});
         case Failure::NoTool: return T("Neither curl nor wget, which download it, is installed.");
         case Failure::Package: return T("The update's package is incomplete: nothing was changed.");
@@ -2044,13 +2048,14 @@ std::string TraceHost(std::string_view url) {
 // which byte, whether it carried If-Range), each answer (its status, the host a redirect sends to, its Content-Range,
 // whether it had an ETag and a date) and each retry, a line each in update/download-trace.txt. Nothing else of the
 // headers is copied (no cookie, no query, no proxy's words), and the file is kept small: past 256 KiB it starts again,
-// the one before kept as download-trace.old.txt; on Linux only its owner may read it
-void Trace(const std::string& line) {
+// the one before kept as download-trace.old.txt; on Linux only its owner may read it. always: written without the
+// switch too (Windows: an unpacking tar failed, what tar said and both ways' outcomes, for a player to attach)
+void Trace(const std::string& line, bool always = false) {
     static const bool on = [] {
         const char* v = std::getenv("CV_DOWNLOAD_TRACE");
         return v && *v && *v != '0';
     }();
-    if (!on) return;
+    if (!on && !always) return;
     static std::mutex m;
     std::lock_guard<std::mutex> l(m);
     std::error_code ec;
@@ -2773,9 +2778,12 @@ Failed Download(const std::wstring& url, const fs::path& to, std::atomic<float>&
 // Windows' own tar (System32's, in Windows 10 since 1803) takes the named files out of a zip (all of them with none
 // named). It runs in the folder it unpacks into, given the zip by a path relative to it: Windows 10's tar (bsdtar 3.3)
 // takes its command line in the ANSI code page, so a folder named outside it (a user's name in another script) would
-// reach it as question marks. Its outcome: NoTar when it is not there, else its exit code
-Failed Extract(const fs::path& zip, const fs::path& into, const std::vector<std::wstring>& names, Cancel* cancel,
-               const fs::path& tar_exe = {}) {
+// reach it as question marks. Its outcome: NoTar when it is not there, else its exit code; what it wrote (its error
+// output and its output, the last 16 KiB) in said, for the trace (through 1.15.1's first build its words were lost and
+// a player read "could not be unpacked (error 1)" alone)
+Failed Tar(const fs::path& zip, const fs::path& into, const std::vector<std::wstring>& names, Cancel* cancel,
+           const fs::path& tar_exe, std::string& said) {
+    said.clear();
     fs::path tar = tar_exe;
     if (tar.empty()) {
         wchar_t sys[MAX_PATH] = {};
@@ -2788,26 +2796,471 @@ Failed Extract(const fs::path& zip, const fs::path& into, const std::vector<std:
     if (ec || rel.empty()) rel = zip;
     std::wstring cmd = L"\"" + tar.wstring() + L"\" -xf \"" + rel.wstring() + L"\"";
     for (const std::wstring& n : names) cmd += L" \"" + n + L"\"";
-    STARTUPINFOW si{sizeof(si)};
+    // its output and error output into a pipe of ours, its input from NUL: those two handles alone are inherited
+    SECURITY_ATTRIBUTES sa{sizeof(sa), nullptr, TRUE};
+    HANDLE pipe_in = nullptr, pipe_out = nullptr;
+    HANDLE nul = CreateFileW(L"NUL", GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE, &sa, OPEN_EXISTING, 0, nullptr);
+    if (!CreatePipe(&pipe_in, &pipe_out, &sa, 0)) pipe_in = pipe_out = nullptr;
+    else SetHandleInformation(pipe_in, HANDLE_FLAG_INHERIT, 0);
+    STARTUPINFOEXW si{};
+    si.StartupInfo.cb = sizeof(si);
+    std::vector<char> attributes;
+    HANDLE inherit[2] = {pipe_out, nul};
+    bool redirect = pipe_in && nul != INVALID_HANDLE_VALUE;
+    if (redirect) {
+        SIZE_T size = 0;
+        InitializeProcThreadAttributeList(nullptr, 1, 0, &size);
+        attributes.resize(size);
+        auto list = LPPROC_THREAD_ATTRIBUTE_LIST(attributes.data());
+        redirect = InitializeProcThreadAttributeList(list, 1, 0, &size);
+        if (redirect) {
+            si.lpAttributeList = list;
+            redirect = UpdateProcThreadAttribute(list, 0, PROC_THREAD_ATTRIBUTE_HANDLE_LIST, inherit, sizeof(inherit),
+                                                 nullptr, nullptr);
+        }
+        if (redirect) {
+            si.StartupInfo.dwFlags = STARTF_USESTDHANDLES;
+            si.StartupInfo.hStdInput = nul;
+            si.StartupInfo.hStdOutput = si.StartupInfo.hStdError = pipe_out;
+        }
+    }
     PROCESS_INFORMATION pi{};
-    if (!CreateProcessW(tar.c_str(), cmd.data(), nullptr, nullptr, FALSE, CREATE_NO_WINDOW, nullptr, into.c_str(), &si,
-                        &pi)) {
-        DWORD e = GetLastError();
+    BOOL started = CreateProcessW(tar.c_str(), cmd.data(), nullptr, nullptr, redirect,
+                                  CREATE_NO_WINDOW | (redirect ? EXTENDED_STARTUPINFO_PRESENT : 0), nullptr,
+                                  into.c_str(), &si.StartupInfo, &pi);
+    DWORD e = started ? 0 : GetLastError();
+    if (si.lpAttributeList) DeleteProcThreadAttributeList(si.lpAttributeList);
+    if (pipe_out) CloseHandle(pipe_out);  // ours: the pipe ends with tar
+    if (nul != INVALID_HANDLE_VALUE) CloseHandle(nul);
+    // what tar wrote so far (all: to the pipe's end, once tar has ended)
+    auto drain = [&](bool all) {
+        if (!pipe_in) return;
+        char buf[4096];
+        for (;;) {
+            DWORD ready = 0, got = 0;
+            if (!all && (!PeekNamedPipe(pipe_in, nullptr, 0, nullptr, &ready, nullptr) || !ready)) return;
+            DWORD want = all ? DWORD(sizeof(buf)) : std::min<DWORD>(ready, sizeof(buf));
+            if (!ReadFile(pipe_in, buf, want, &got, nullptr) || !got)
+                return;
+            said.append(buf, got);
+            if (said.size() > (16u << 10)) said.erase(0, said.size() - (16u << 10));
+        }
+    };
+    if (!started) {
+        if (pipe_in) CloseHandle(pipe_in);
         return {e == ERROR_FILE_NOT_FOUND || e == ERROR_PATH_NOT_FOUND ? Failure::NoTar : Failure::Unpack, e};
     }
     while (WaitForSingleObject(pi.hProcess, 100) == WAIT_TIMEOUT) {
+        drain(false);
         if (cancel && cancel->stop) {
             TerminateProcess(pi.hProcess, 1);
             WaitForSingleObject(pi.hProcess, 5000);
             break;
         }
     }
+    drain(WaitForSingleObject(pi.hProcess, 0) == WAIT_OBJECT_0);
+    if (pipe_in) CloseHandle(pipe_in);
     DWORD code = 1;
     GetExitCodeProcess(pi.hProcess, &code);
     CloseHandle(pi.hThread);
     CloseHandle(pi.hProcess);
     if (cancel && cancel->stop) return {Failure::Stopped};
     return code == 0 ? Failed{} : Failed{Failure::Unpack, code};
+}
+
+// bytes in the ANSI code page (what tar writes) as text
+std::wstring FromAnsi(const std::string& raw) {
+    if (raw.empty()) return {};
+    int n = MultiByteToWideChar(CP_ACP, 0, raw.data(), int(raw.size()), nullptr, 0);
+    std::wstring w(size_t(std::max(n, 0)), L'\0');
+    if (n > 0) MultiByteToWideChar(CP_ACP, 0, raw.data(), int(raw.size()), w.data(), n);
+    return w;
+}
+
+// Words for the trace that may hold a path (what tar said, a member's name), as it keeps them: read in the ANSI code
+// page (raw) or as given, a control character a space, and nothing that could name the player: the folder unpacked
+// into, the launcher's own, the user's profile and temporary folders (each as written, with either slash, in its short
+// 8.3 form and as the ANSI code page spells it, so also the question marks tar got for letters outside it) become
+// <folder>, <game>, <profile>, <temp>, and then the user's name itself <user>. Its last lines, 8 at most, 240
+// characters each
+std::vector<std::string> TraceWords(std::wstring w, const fs::path& into) {
+    auto lower = [](std::wstring s) {
+        if (!s.empty()) CharLowerBuffW(s.data(), DWORD(s.size()));
+        return s;
+    };
+    auto replace = [&](std::wstring what, const wchar_t* with) {
+        while (what.size() > 3 && (what.back() == L'\\' || what.back() == L'/')) what.pop_back();
+        if (what.size() < 3) return;
+        std::wstring low = lower(w), find = lower(what), out;
+        size_t at = 0;
+        for (size_t f; (f = low.find(find, at)) != std::wstring::npos; at = f + find.size())
+            out += w.substr(at, f - at) + with;
+        w = out + w.substr(at);
+    };
+    auto forms = [&](const std::wstring& p, const wchar_t* with) {
+        if (p.empty()) return;
+        std::vector<std::wstring> all{p};
+        std::vector<wchar_t> shortened(32768);
+        if (DWORD n = GetShortPathNameW(p.c_str(), shortened.data(), 32768); n && n < 32768)
+            all.push_back(std::wstring(shortened.data(), n));
+        for (size_t i = 0, n = all.size(); i < n; i++) {
+            std::string ansi(all[i].size() * 2 + 1, '\0');
+            int m = WideCharToMultiByte(CP_ACP, 0, all[i].c_str(), int(all[i].size()), ansi.data(), int(ansi.size()),
+                                        nullptr, nullptr);
+            std::wstring back = FromAnsi(ansi.substr(0, size_t(std::max(m, 0))));
+            if (back != all[i]) all.push_back(back);
+        }
+        // and without the drive (tar takes it off a member's name)
+        for (size_t i = 0, n = all.size(); i < n; i++)
+            if (all[i].size() > 3 && all[i][1] == L':' && all[i][2] == L'\\') all.push_back(all[i].substr(3));
+        for (size_t i = 0, n = all.size(); i < n; i++) {
+            std::wstring slashed = all[i];
+            std::replace(slashed.begin(), slashed.end(), L'\\', L'/');
+            all.push_back(slashed);
+        }
+        std::sort(all.begin(), all.end(), [](const auto& a, const auto& b) { return a.size() > b.size(); });
+        for (const std::wstring& f : all) replace(f, with);
+    };
+    auto env = [](const wchar_t* name) {
+        std::vector<wchar_t> v(32768);
+        DWORD n = GetEnvironmentVariableW(name, v.data(), 32768);
+        return n && n < 32768 ? std::wstring(v.data(), n) : std::wstring();
+    };
+    std::error_code ec;
+    forms(fs::absolute(into, ec).wstring(), L"<folder>");
+    forms(ExeDir().wstring(), L"<game>");
+    for (const wchar_t* t : {L"TEMP", L"TMP"}) forms(env(t), L"<temp>");
+    forms(env(L"USERPROFILE"), L"<profile>");
+    wchar_t user[257];
+    DWORD size = 257;
+    if (GetUserNameW(user, &size) && size > 1) forms(std::wstring(user, size - 1), L"<user>");
+    forms(env(L"USERNAME"), L"<user>");
+    std::vector<std::string> lines;
+    std::wstring line;
+    auto keep = [&] {
+        while (!line.empty() && line.back() == L' ') line.pop_back();
+        if (!line.empty()) lines.push_back(Utf8(line.substr(0, 240)));
+        line.clear();
+    };
+    for (wchar_t c : w) {
+        if (c == L'\n') keep();
+        else if (c != L'\r') line += c < 32 || c == 127 ? L' ' : c;
+    }
+    keep();
+    if (lines.size() > 8) lines.erase(lines.begin(), lines.end() - 8);
+    return lines;
+}
+
+// a path as Windows takes it past MAX_PATH and without reading the name its own way (no "." or ".." taken out, no
+// trailing dot or space dropped): \\?\ before the absolute path, \\?\UNC\ for a share
+std::wstring LongPath(const fs::path& p) {
+    std::wstring s = p.wstring();
+    std::replace(s.begin(), s.end(), L'/', L'\\');
+    if (s.rfind(L"\\\\?\\", 0) == 0) return s;
+    std::error_code ec;
+    fs::path a = fs::absolute(p, ec);
+    s = (ec ? p : a).lexically_normal().wstring();
+    std::replace(s.begin(), s.end(), L'/', L'\\');
+    if (s.rfind(L"\\\\", 0) == 0) return L"\\\\?\\UNC\\" + s.substr(2);
+    return L"\\\\?\\" + s;
+}
+
+// the staging folder emptied of what a failed tar left (nothing half-written by it is placed), the zip kept when it
+// lies there (the vendors' zip is unpacked beside itself); false when something of it could not be removed
+bool EmptyFolder(const fs::path& dir, const fs::path& keep, std::error_code& ec) {
+    ec.clear();
+    fs::path at(LongPath(dir)), zip(LongPath(keep));
+    std::vector<fs::path> gone;
+    for (fs::directory_iterator it(at, ec), end; !ec && it != end; it.increment(ec)) {
+        std::error_code same;
+        if (!fs::equivalent(it->path(), zip, same)) gone.push_back(it->path());
+    }
+    for (const fs::path& p : gone)
+        if (!ec) fs::remove_all(p, ec);  // a link tar made is removed, never followed
+    return !ec;
+}
+
+// The second way to unpack (Windows, issue 38: a player's tar.exe failed, for a reason not known here): the launcher
+// reads the zip itself with miniz. Used only when tar is missing or failed, never when the player stopped it. The same
+// members as tar takes (all, or the named ones and what a named folder holds), each named one there or nothing is
+// done. Every chosen member's path is checked before anything is written: none absolute, with a drive or a stream, a
+// part of dots alone (".." or what Windows reads as it), or a link (the zip's Unix mode); the folders on its way are
+// folders, not links, so nothing is written outside into. Stored and deflated members, zip64 as miniz reads it, the
+// names in UTF-8 (the zip's flag) or code page 437, any length (\\?\). Each member's CRC-32 and size checked. A stop
+// by the player is seen between two blocks of at most 64 KiB. On any failure or a stop what it wrote is removed
+struct ZipSource {
+    HANDLE file = INVALID_HANDLE_VALUE;
+    DWORD error = 0;  // the last read's that failed
+};
+size_t ZipRead(void* opaque, mz_uint64 at, void* buf, size_t n) {
+    auto& src = *static_cast<ZipSource*>(opaque);
+    size_t done = 0;
+    while (done < n) {
+        OVERLAPPED o{};
+        uint64_t from = at + done;
+        o.Offset = DWORD(from);
+        o.OffsetHigh = DWORD(from >> 32);
+        DWORD got = 0;
+        DWORD want = DWORD(std::min<size_t>(n - done, 1u << 24));
+        if (!ReadFile(src.file, static_cast<char*>(buf) + done, want, &got, &o)) {
+            if (GetLastError() != ERROR_HANDLE_EOF) src.error = GetLastError();
+            break;
+        }
+        if (!got) break;
+        done += got;
+    }
+    return done;
+}
+struct ZipTarget {
+    HANDLE file;
+    Cancel* cancel;
+    uint32_t crc = MZ_CRC32_INIT;
+    uint64_t written = 0;
+    DWORD error = 0;
+    bool stopped = false;
+};
+size_t ZipWrite(void* opaque, mz_uint64, const void* buf, size_t n) {
+    auto& t = *static_cast<ZipTarget*>(opaque);
+    if (t.cancel && t.cancel->stop) {
+        t.stopped = true;
+        return 0;
+    }
+    for (size_t at = 0; at < n;) {
+        DWORD put = 0;
+        if (!WriteFile(t.file, static_cast<const char*>(buf) + at, DWORD(std::min<size_t>(n - at, 1u << 24)), &put,
+                       nullptr) ||
+            !put) {
+            t.error = GetLastError() ? GetLastError() : ERROR_WRITE_FAULT;
+            return 0;
+        }
+        at += put;
+    }
+    t.crc = uint32_t(mz_crc32(t.crc, static_cast<const unsigned char*>(buf), n));
+    t.written += n;
+    return n;
+}
+// miniz's error as the player's number: a read that failed its own error, a method or feature not read
+// ERROR_NOT_SUPPORTED, no memory ERROR_NOT_ENOUGH_MEMORY, anything else (not a zip, cut, damaged) ERROR_FILE_CORRUPT
+uint64_t ZipError(mz_zip_error e, DWORD read_error) {
+    switch (e) {
+        case MZ_ZIP_FILE_READ_FAILED:
+        case MZ_ZIP_FILE_SEEK_FAILED:
+        case MZ_ZIP_FILE_STAT_FAILED: return read_error ? read_error : ERROR_FILE_CORRUPT;
+        case MZ_ZIP_UNSUPPORTED_METHOD:
+        case MZ_ZIP_UNSUPPORTED_ENCRYPTION:
+        case MZ_ZIP_UNSUPPORTED_FEATURE:
+        case MZ_ZIP_UNSUPPORTED_MULTIDISK:
+        case MZ_ZIP_UNSUPPORTED_CDIR_SIZE: return ERROR_NOT_SUPPORTED;
+        case MZ_ZIP_ALLOC_FAILED: return ERROR_NOT_ENOUGH_MEMORY;
+        default: return ERROR_FILE_CORRUPT;
+    }
+}
+// a member's name: UTF-8 when the zip's flag (bit 11) says so, else ASCII as it is and anything else in code page
+// 437, the zip format's own; false for UTF-8 that is not
+bool MemberName(const std::string& raw, uint16_t flags, std::wstring& out) {
+    out.clear();
+    if (raw.empty()) return true;
+    bool ascii = std::all_of(raw.begin(), raw.end(), [](char c) { return uint8_t(c) < 128; });
+    UINT page = (flags & 0x800) ? CP_UTF8 : ascii ? CP_ACP : 437;
+    DWORD strict = page == CP_UTF8 ? MB_ERR_INVALID_CHARS : 0;
+    int n = MultiByteToWideChar(page, strict, raw.data(), int(raw.size()), nullptr, 0);
+    if (n <= 0) return false;
+    out.resize(size_t(n));
+    MultiByteToWideChar(page, strict, raw.data(), int(raw.size()), out.data(), n);
+    return true;
+}
+// a member's parts between / or \, "." and empty ones dropped (folder: it ends with one); false for a name that would
+// leave the folder or that Windows would read otherwise: absolute, a drive or a stream (any :), a part of dots and
+// spaces alone but ".", a character no file name may hold
+bool MemberParts(const std::wstring& name, std::vector<std::wstring>& parts, bool& folder) {
+    parts.clear();
+    folder = !name.empty() && (name.back() == L'/' || name.back() == L'\\');
+    if (!name.empty() && (name[0] == L'/' || name[0] == L'\\')) return false;
+    std::wstring part;
+    bool safe = true;
+    auto end = [&] {
+        if (part.empty() || part == L".") {
+        } else if (part.find_first_not_of(L". ") == std::wstring::npos) {
+            safe = false;
+        } else {
+            parts.push_back(part);
+        }
+        part.clear();
+    };
+    for (wchar_t c : name) {
+        if (c == L'/' || c == L'\\') end();
+        else if (c < 32 || std::wcschr(L":<>\"|?*", c)) safe = false;
+        else part += c;
+    }
+    end();
+    return safe;
+}
+
+Failed Unzip(const fs::path& zip, const fs::path& into, const std::vector<std::wstring>& names, Cancel* cancel) {
+    auto say = [&](const std::string& line) {
+        for (const std::string& l : TraceWords(Wide(line), into)) Trace("  launcher: " + l, true);
+    };
+    ZipSource src;
+    src.file = CreateFileW(LongPath(zip).c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr, OPEN_EXISTING, 0, nullptr);
+    if (src.file == INVALID_HANDLE_VALUE) {
+        DWORD e = GetLastError();
+        say("the zip not opened: error " + std::to_string(e));
+        return {Failure::Unzip, e};
+    }
+    LARGE_INTEGER size{};
+    GetFileSizeEx(src.file, &size);
+    mz_zip_archive za{};
+    za.m_pRead = ZipRead;
+    za.m_pIO_opaque = &src;
+    std::vector<std::wstring> made_folders, made_files;
+    bool open = false;
+    // the end of it: the zip closed, and on a failure or a stop what it wrote removed (folders while empty)
+    auto finish = [&](Failed f, const std::string& why) {
+        if (open) mz_zip_reader_end(&za);
+        CloseHandle(src.file);
+        if (f) {
+            for (auto it = made_files.rbegin(); it != made_files.rend(); ++it) DeleteFileW(it->c_str());
+            for (auto it = made_folders.rbegin(); it != made_folders.rend(); ++it) RemoveDirectoryW(it->c_str());
+        }
+        say(why);
+        return f;
+    };
+    auto fail = [&](uint64_t code, const std::string& why) { return finish({Failure::Unzip, code}, why); };
+    if (!(open = mz_zip_reader_init(&za, mz_uint64(size.QuadPart), 0))) {
+        mz_zip_error e = mz_zip_get_last_error(&za);
+        return fail(ZipError(e, src.error), std::string("not a zip it can read: ") + mz_zip_get_error_string(e));
+    }
+    struct Member {
+        mz_uint index;
+        std::vector<std::wstring> parts;
+        bool folder;
+    };
+    std::vector<Member> take;
+    std::vector<std::wstring> wanted;
+    for (std::wstring n : names) {
+        std::replace(n.begin(), n.end(), L'\\', L'/');
+        while (!n.empty() && n.back() == L'/') n.pop_back();
+        wanted.push_back(n);
+    }
+    std::vector<bool> found(wanted.size());
+    mz_uint count = mz_zip_reader_get_num_files(&za);
+    for (mz_uint i = 0; i < count; i++) {
+        mz_zip_archive_file_stat st;
+        if (!mz_zip_reader_file_stat(&za, i, &st)) {
+            mz_zip_error e = mz_zip_get_last_error(&za);
+            return fail(ZipError(e, src.error), "member " + std::to_string(i) + ": " + mz_zip_get_error_string(e));
+        }
+        std::string raw(mz_zip_reader_get_filename(&za, i, nullptr, 0), '\0');
+        if (!raw.empty()) raw.resize(mz_zip_reader_get_filename(&za, i, raw.data(), mz_uint(raw.size())) - 1);
+        std::wstring name;
+        if (!MemberName(raw, st.m_bit_flag, name))
+            return fail(ERROR_INVALID_NAME, "member " + std::to_string(i) + ": its name is not UTF-8");
+        Member m{i, {}, false};
+        bool safe = MemberParts(name, m.parts, m.folder);
+        std::wstring key, plain = name;
+        std::replace(plain.begin(), plain.end(), L'\\', L'/');
+        for (const std::wstring& p : m.parts) key += (key.empty() ? L"" : L"/") + p;
+        bool chosen = wanted.empty();
+        for (size_t k = 0; k < wanted.size(); k++) {
+            for (const std::wstring& s : {key, plain}) {
+                if (s == wanted[k] || (s.size() > wanted[k].size() && s.compare(0, wanted[k].size(), wanted[k]) == 0 &&
+                                       s[wanted[k].size()] == L'/'))
+                    chosen = true, found[k] = true;
+            }
+        }
+        if (!chosen) continue;
+        std::string which = "member " + std::to_string(i) + " (" + Utf8(name) + ")";
+        if (!safe) return fail(ERROR_BAD_PATHNAME, which + " would leave the folder: nothing unpacked");
+        if ((st.m_version_made_by >> 8) == 3 && ((st.m_external_attr >> 16) & 0xF000) == 0xA000)
+            return fail(ERROR_BAD_PATHNAME, which + " is a link: nothing unpacked");
+        m.folder = m.folder || st.m_is_directory;
+        if (!m.folder && !st.m_is_supported)
+            return fail(ERROR_NOT_SUPPORTED, which + ": its method " + std::to_string(st.m_method) + " or encryption");
+        if (m.parts.empty()) {
+            if (m.folder) continue;  // "./": the folder itself
+            return fail(ERROR_BAD_PATHNAME, which + " has no name");
+        }
+        take.push_back(std::move(m));
+    }
+    for (size_t k = 0; k < wanted.size(); k++)
+        if (!found[k]) return fail(ERROR_FILE_NOT_FOUND, Utf8(names[k]) + " not in the zip");
+    std::wstring base = LongPath(into);
+    if (base.back() != L'\\') base += L'\\';
+    // a folder on a member's way: made, or one there already that is a folder and not a link
+    auto folder = [&](const std::wstring& p) -> DWORD {
+        if (CreateDirectoryW(p.c_str(), nullptr)) {
+            made_folders.push_back(p);
+            return 0;
+        }
+        DWORD e = GetLastError();
+        if (e != ERROR_ALREADY_EXISTS) return e;
+        DWORD a = GetFileAttributesW(p.c_str());
+        if (a == INVALID_FILE_ATTRIBUTES) return GetLastError();
+        if (a & FILE_ATTRIBUTE_REPARSE_POINT) return ERROR_BAD_PATHNAME;
+        return a & FILE_ATTRIBUTE_DIRECTORY ? 0 : ERROR_DIRECTORY;
+    };
+    size_t files = 0;
+    for (const Member& m : take) {
+        if (cancel && cancel->stop) return finish({Failure::Stopped}, "stopped");
+        std::string which = "member " + std::to_string(m.index);
+        std::wstring path = base;
+        for (size_t p = 0; p + (m.folder ? 0 : 1) < m.parts.size(); p++) {
+            path += m.parts[p];
+            if (DWORD e = folder(path)) return fail(e, which + ": its folder, error " + std::to_string(e));
+            path += L'\\';
+        }
+        if (m.folder) continue;
+        path += m.parts.back();
+        DWORD a = GetFileAttributesW(path.c_str());
+        if (a != INVALID_FILE_ATTRIBUTES && (a & (FILE_ATTRIBUTE_REPARSE_POINT | FILE_ATTRIBUTE_DIRECTORY)))
+            return fail(ERROR_BAD_PATHNAME, which + ": a folder or a link at its name");
+        HANDLE out =
+            CreateFileW(path.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
+        if (out == INVALID_HANDLE_VALUE) {
+            DWORD e = GetLastError();
+            return fail(e, which + ": not made, error " + std::to_string(e));
+        }
+        if (std::find(made_files.begin(), made_files.end(), path) == made_files.end()) made_files.push_back(path);
+        mz_zip_archive_file_stat st;
+        mz_zip_reader_file_stat(&za, m.index, &st);
+        ZipTarget t{out, cancel};
+        bool ok = mz_zip_reader_extract_to_callback(&za, m.index, ZipWrite, &t, 0);
+        mz_zip_error e = mz_zip_get_last_error(&za);
+        if (!CloseHandle(out) && ok && !t.error) t.error = GetLastError();
+        if (t.stopped) return finish({Failure::Stopped}, "stopped");
+        if (t.error) return fail(t.error, which + ": not written, error " + std::to_string(t.error));
+        if (!ok && (t.written != st.m_uncomp_size || t.crc == st.m_crc32))
+            return fail(ZipError(e, src.error), which + ": " + mz_zip_get_error_string(e));
+        if (t.written != st.m_uncomp_size || t.crc != st.m_crc32)
+            return fail(ERROR_CRC, which + ": its CRC-32 or size not the zip's");
+        files++;
+    }
+    return finish({}, "unpacked: " + std::to_string(files) + " files");
+}
+
+// A download unpacked into its folder: by Windows' tar, and when tar is missing or fails (never when the player
+// stopped it), by the launcher itself (Unzip) in the same folder emptied first. When tar failed, what it said and both
+// ways' outcomes go into update/download-trace.txt, written without CV_DOWNLOAD_TRACE too, so a player can attach it.
+// Its outcome: none when either way unpacked it, Stopped, else Unzip with the second way's error
+Failed Extract(const fs::path& zip, const fs::path& into, const std::vector<std::wstring>& names, Cancel* cancel,
+               const fs::path& tar_exe = {}) {
+    std::string said;
+    Failed f = Tar(zip, into, names, cancel, tar_exe, said);
+    if (!f || f.why == Failure::Stopped) return f;
+    Trace("unpack " + Utf8(zip.filename().wstring()) + " by Windows' tar: " + kFailureNames[int(f.why)] + " " +
+              std::to_string(f.code),
+          true);
+    for (const std::string& line : TraceWords(FromAnsi(said), into)) Trace("  tar: " + line, true);
+    Trace("unpack by the launcher's own reader (miniz 3.0.2)", true);
+    std::error_code ec;
+    if (!EmptyFolder(into, zip, ec)) {
+        f = {Failure::Unzip, uint64_t(ec.value())};
+        Trace("  launcher: the folder not emptied of what tar left: error " + std::to_string(ec.value()), true);
+    } else {
+        f = Unzip(zip, into, names, cancel);
+    }
+    Trace(std::string("  outcome: ") + kFailureNames[int(f.why)] + " " + std::to_string(f.code), true);
+    return f;
 }
 
 struct FrameGenDownload {
@@ -7337,7 +7790,8 @@ void WriteCheckReport(std::ofstream& out, int state, const std::string& own, con
 
 // --fetch <url> <to>, for tests: the launcher's own download of url into the file to (retries, continuing where it
 // stopped, through <to>.part), as the vendors' files and an update's package are downloaded; and, on Windows,
-// --unpack <zip> <into> [--tar <tar.exe>] [<name>...]: their unpacking by tar (System32's, unless given). The
+// --unpack <zip> <into> [--tar <tar.exe>] [<name>...]: their unpacking by tar (System32's, unless given), and by the
+// launcher itself when that tar is missing or fails (Extract). The
 // outcome in update/fetch.txt (WriteFetchReport); exit code 0 when it went through, 1 when not, 2 a wrong command
 int TestFetch(const std::vector<std::string>& args) {
     Settings settings;  // the language the sentence is in
@@ -7357,7 +7811,19 @@ int TestFetch(const std::vector<std::string>& args) {
             if (args[i] == "--tar" && i + 1 < args.size()) tar = fs::path(Wide(args[++i]));
             else names.push_back(Wide(args[i]));
         }
+        // CV_TEST_STOP_FILE=<file>: the player's close as a test makes it, once that file is there (looked for every
+        // 50 ms): the unpacking is stopped as the launcher's close stops it
+        std::atomic<bool> done{false};
+        std::thread watch;
+        if (const char* stop = std::getenv("CV_TEST_STOP_FILE"); stop && *stop) {
+            watch = std::thread([&cancel, &done, file = fs::path(Wide(stop))] {
+                for (std::error_code e; !done; Sleep(50))
+                    if (fs::exists(file, e)) return cancel.Stop();
+            });
+        }
         f = Extract(fs::path(Wide(args[1])), fs::path(Wide(args[2])), names, &cancel, tar);
+        done = true;
+        if (watch.joinable()) watch.join();
     }
 #else
     if (args[0] != "--fetch") return 2;

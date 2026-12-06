@@ -18,7 +18,8 @@ and, for a close, the window (Home, Update):
   - cut-always: cut at 80% every time: "cut", the install untouched, and an update after it goes through
   - wrong-size, wrong-sha256: the package not the size or SHA-256 the release list gives: "digest", and nothing of it
     left under update/ (a package never lies there unchecked)
-  - unpack: a package that is not an archive (its size and SHA-256 as listed): "unpack"
+  - unpack: a package that is not an archive (its size and SHA-256 as listed): "unpack" (Windows, round 6: refused
+    by tar and then by the launcher's own reader, "unzip", update/download-trace.txt saying both)
   - incomplete: an archive without the launcher and the game: "package" ("nothing was changed")
   - place: a package with a changed nested file and new nested files and folders, a file the update must move held
     (Windows: open; Linux: its folder read-only), so the placement fails halfway: "place", the install afterwards byte
@@ -611,8 +612,24 @@ def main():
          run_failing("good-" + ASSET, "-", failing("digest", "not the expected file"), size=len(good) + 1))
     case("wrong-sha256", "not the SHA-256 the release list gives: \"digest\", nothing of it left",
          run_failing("good-" + ASSET, "-", failing("digest", "not the expected file"), digest="0" * 64))
-    case("unpack", "a package that is not an archive: \"unpack\", nothing placed",
-         run_failing("broken-" + ASSET, "-", failing("unpack", "could not be unpacked", package_may_stay=True)))
+
+    def unpack_trace(r, errors, notes):
+        # Windows: tar failed, so its words and both ways' outcomes are in the trace (written without the switch)
+        trace = inst.game / "update" / "download-trace.txt"
+        text = trace.read_text(encoding="utf-8", errors="replace") if trace.exists() else ""
+        if "by Windows' tar: unpack" not in text or "outcome: unzip" not in text:
+            errors.append(f"the trace does not say both ways failed: {text[-300:]!r}")
+        trace.unlink(missing_ok=True)
+
+    if LINUX:
+        unpack_check = failing("unpack", "could not be unpacked", package_may_stay=True)
+    else:
+        def unpack_check(r, errors, notes):
+            failing("unzip", "could unpack the download", package_may_stay=True,
+                    more_allowed=("download-trace.txt",))(r, errors, notes)
+            unpack_trace(r, errors, notes)
+    case("unpack", "a package that is not an archive: \"unpack\" (Windows: \"unzip\", both ways), nothing placed",
+         run_failing("broken-" + ASSET, "-", unpack_check))
     case("incomplete", "an archive without the launcher and the game: \"package\", nothing placed",
          run_failing("incomplete-" + ASSET, "-", failing("package", "incomplete", package_may_stay=True)))
 

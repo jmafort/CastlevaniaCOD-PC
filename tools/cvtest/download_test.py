@@ -19,7 +19,16 @@ alone, its outcome in update/fetch.txt: the failure's name and number and the pl
     of its own, unshare; Windows: CV_TEST_DISK_FULL, as a test there cannot fill a disk without an administrator)
   - Linux: cut-once, cut-always, 404 and no-range again with wget alone on the PATH
   - Windows, the unpacking (--unpack, Windows' tar.exe): a zip's named members out; in a folder named outside the code
-    page (Cyrillic, CJK); no tar.exe: "no-tar"; a broken zip and a member not in it: "unpack"
+    page (Cyrillic, CJK)
+  - round 6 (issue 38's answers: a player's tar failing for a reason not known here): when tar is missing (a path that
+    does not exist) or fails (a stand-in, System32's timeout.exe: exit 1 with a line on its error output), the launcher
+    unpacks the zip itself: the files byte for byte what the real tar gives for the Streamline zip's layout with the
+    launcher's named members (and the real zip, when CV_VENDOR_DIR holds it), a zip64 zip and an update package of
+    this tree, also in a folder named in another script (Cyrillic, CJK) and one past MAX_PATH; update/download-trace.txt
+    has the stand-in's line and both outcomes, and never the user's name or the folder; a broken zip, a member not in
+    it, a member that climbs out (..), one with a wrong CRC and a cut zip: "unzip", nothing left placed and nothing
+    outside the folder; a stop during the second way ends it within a moment, nothing left; a stop during tar: no
+    second way. A launcher that knows no --fetch (a package of another tree) is said at once
   - the sidebar's note (CV_NOTE_SHOW): each failure's sentence in each of the seven languages under the language box,
     never over it, and inside the sidebar
   - the window: Download from NVIDIA (frame_generation 2; Linux: antialiasing 2, on an NVIDIA RTX card) asked of the server (CV_DOWNLOAD_FROM): cut once, it
@@ -42,11 +51,13 @@ alone, its outcome in update/fetch.txt: the failure's name and number and the pl
   - round 5: restart-slow-noread-1xx, the same with an interim 103 before each answer (the final answer decides)
 The report is in out/test/download-<time>; the install is deleted after a run that passed, unless --keep.
 """
+import hashlib
 import os
 import random
 import re
 import shutil
 import socket
+import struct
 import subprocess
 import sys
 import tempfile
@@ -74,6 +85,7 @@ ENGLISH = {
     "no-tar": ("The system's tar, which unpacks the download, is missing." if LINUX
                else "Windows' tar.exe, which unpacks the download, is missing."),
     "unpack": "The download could not be unpacked (error {}).",
+    "unzip": "Neither tar nor the launcher could unpack the download (error {}).",
     "copy": "The files could not be copied into the game's folder (error {}).",
     "no-tool": "Neither curl nor wget, which download it, is installed.",
     "package": "The update's package is incomplete: nothing was changed.",
@@ -89,7 +101,7 @@ ENGLISH = {
 NOTE_KINDS = (("connect", 12345), ("status", 503), ("status", 404), ("cut", 12345), ("disk-full", 112),
               ("folder", 12345), ("digest", 12345), ("no-tar", 2), ("unpack", 12345), ("copy", 12345),
               ("no-tool", 127), ("package", 12345), ("place", 12345), ("restart", 12345), ("busy", 0),
-              ("refused", 12345), ("no-start", 13), ("rollback", 12345))
+              ("refused", 12345), ("no-start", 13), ("rollback", 12345)) + ((("unzip", 12345),) if not LINUX else ())
 # the update row: the update's own steps' failures (the download's, the unpacking's, the package's, putting it in place,
 # another launcher busy with it)
 CARD_KINDS = tuple((k, n) for k, n in NOTE_KINDS
@@ -138,15 +150,17 @@ class Run:
         return {"code": code, "kind": kind, "number": number, "sentence": lines[1] if len(lines) > 1 else "",
                 "seconds": round(time.time() - started, 1)}
 
-    def unpack(self, zip_path, into, names, tar=None):
+    def unpack(self, zip_path, into, names, tar=None, more_env=None, timeout=300):
         report = self.pkg / "update" / "fetch.txt"
         report.unlink(missing_ok=True)
         args = [str(self.launcher), "--unpack", str(zip_path), str(into)] + (["--tar", str(tar)] if tar else []) + names
-        code = subprocess.run(args, cwd=self.pkg, env=self.env, timeout=120, stdout=subprocess.DEVNULL,
-                              stderr=subprocess.DEVNULL).returncode
+        started = time.time()
+        code = subprocess.run(args, cwd=self.pkg, env=dict(self.env, **(more_env or {})), timeout=timeout,
+                              stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).returncode
         lines = report.read_text(encoding="utf-8", errors="replace").splitlines() if report.exists() else []
         kind, number = (lines[0].split() + ["", ""])[:2] if lines else ("", "")
-        return {"code": code, "kind": kind, "number": number, "sentence": lines[1] if len(lines) > 1 else ""}
+        return {"code": code, "kind": kind, "number": number, "sentence": lines[1] if len(lines) > 1 else "",
+                "seconds": round(time.time() - started, 1)}
 
 
 def said(r):
@@ -603,10 +617,109 @@ def tls_cases(run, only):
     return results
 
 
+# the stand-in for a tar that fails: System32's timeout.exe, which takes tar's arguments as a wrong command line: exit 1
+# and one line on its error output ('... "TIMEOUT /?" ...', in the system's language)
+STANDIN = Path(os.environ.get("SystemRoot", "C:\\Windows")) / "System32" / "timeout.exe"
+STANDIN_SAYS = "TIMEOUT /?"
+# the members the launcher takes out of NVIDIA's Streamline zip (launcher.cpp: FrameGenDownload, kDlssFiles)
+DLSS_NAMES = ["license.txt", "bin/x64/nvngx_dlss.license.txt", "bin/x64/reflex.license.txt"] + [
+    f"bin/x64/{f}" for f in ("sl.interposer.dll", "sl.common.dll", "sl.dlss_g.dll", "sl.reflex.dll", "sl.pcl.dll",
+                             "nvngx_dlssg.dll", "sl.dlss.dll", "nvngx_dlss.dll", "sl.dlss_d.dll", "nvngx_dlssd.dll")]
+
+
+def long_name(p):
+    """a path Windows takes past MAX_PATH from Python too"""
+    s = str(p)
+    return Path(s if s.startswith("\\\\?\\") else "\\\\?\\" + s)
+
+
+def tree(folder, skip=()):
+    """every file under folder by its path (with /) and its SHA-256, those named in skip left out"""
+    root = long_name(folder)
+    return {p.relative_to(root).as_posix(): hashlib.sha256(p.read_bytes()).hexdigest()
+            for p in root.rglob("*") if p.is_file() and p.name not in skip}
+
+
+def differ(a, b):
+    """what two trees do not share: a few names"""
+    names = sorted(n for n in set(a) | set(b) if a.get(n) != b.get(n))
+    return f"{len(names)} differ: {names[:5]}" if names else ""
+
+
+def layout_zip(path):
+    """a zip in the layout of NVIDIA's Streamline zip: folder entries, the launcher's named members, files of the same
+    names in another folder (bin/x64/development) and others; deflated and stored members, no data descriptors"""
+    rnd = random.Random(40)
+    long_name(path.parent).mkdir(parents=True, exist_ok=True)
+    others = [f"bin/x64/development/{Path(n).name}" for n in DLSS_NAMES[3:7]]
+    with zipfile.ZipFile(long_name(path), "w") as z:
+        for d in ("bin/", "bin/x64/", "bin/x64/development/", "docs/", "include/"):
+            z.writestr(zipfile.ZipInfo(d), b"")
+        for i, n in enumerate(DLSS_NAMES + others + ["docs/ProgrammingGuide.md", "include/sl.h", "scripts/sl.bat"]):
+            body = rnd.randbytes(rnd.randrange(1000, 400000)) if n.endswith(".dll") else (n * 3000).encode()
+            z.writestr(n, body, compress_type=zipfile.ZIP_STORED if i % 4 == 1 else zipfile.ZIP_DEFLATED)
+
+
+def zip64_zip(path):
+    """a zip whose sizes, offsets and end record are all in zip64's form (zipfile's limits lowered while it writes)"""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    saved = zipfile.ZIP64_LIMIT, zipfile.ZIP_FILECOUNT_LIMIT
+    zipfile.ZIP64_LIMIT, zipfile.ZIP_FILECOUNT_LIMIT = 1000, 1
+    try:
+        with zipfile.ZipFile(path, "w", zipfile.ZIP_DEFLATED) as z:
+            for i in range(6):
+                z.writestr(f"part{i}/file{i}.bin", random.Random(i).randbytes(5000 + 3000 * i))
+    finally:
+        zipfile.ZIP64_LIMIT, zipfile.ZIP_FILECOUNT_LIMIT = saved
+    return b"PK\x06\x06" in path.read_bytes()
+
+
+def bad_zip(path, bad, body=b"climbed\n"):
+    """a zip of a good member and then one named bad (written as a placeholder of its length, then the name's bytes
+    put in its headers: zipfile itself turns a backslash into a slash)"""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    placeholder = "q" * len(bad.encode())
+    with zipfile.ZipFile(path, "w", zipfile.ZIP_DEFLATED) as z:
+        z.writestr("license.txt", b"a good member before it\n" * 100)
+        z.writestr(placeholder, body)
+    data = path.read_bytes()
+    assert data.count(placeholder.encode()) == 2
+    path.write_bytes(data.replace(placeholder.encode(), bad.encode()))
+
+
+def crc_zip(path):
+    """a zip of three members, the second's CRC-32 wrong in both its headers"""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with zipfile.ZipFile(path, "w", zipfile.ZIP_DEFLATED) as z:
+        for n in ("license.txt", "bin/x64/sl.common.dll", "docs/readme.txt"):
+            z.writestr(n, (n * 5000).encode())
+        info = z.getinfo("bin/x64/sl.common.dll")
+    data = bytearray(path.read_bytes())
+    good = struct.pack("<I", info.CRC)
+    bad = struct.pack("<I", info.CRC ^ 0x5A5A5A5A)
+    assert data[info.header_offset + 14:info.header_offset + 18] == good
+    data[info.header_offset + 14:info.header_offset + 18] = bad
+    at = struct.unpack_from("<I", data, data.rfind(b"PK\x05\x06") + 16)[0]
+    while data[at:at + 4] == b"PK\x01\x02":
+        n, x, c = struct.unpack_from("<HHH", data, at + 28)
+        if bytes(data[at + 46:at + 46 + n]) == b"bin/x64/sl.common.dll":
+            assert data[at + 16:at + 20] == good
+            data[at + 16:at + 20] = bad
+        at += 46 + n + x + c
+    path.write_bytes(bytes(data))
+
+
 def unpack_cases(run, only):
-    """Windows: the unpacking by Windows' tar.exe"""
+    """Windows: the unpacking by Windows' tar.exe, and (round 6) by the launcher itself when tar is missing or fails"""
     results = []
     names = ["license.txt", "bin/x64/sl.common.dll", "bin/x64/nvngx_dlss.license.txt"]
+    trace = run.pkg / "update" / "download-trace.txt"
+    nowhere = run.work / "unpack" / "none" / "tar.exe"
+    # what the trace must never hold: the user's name, and the folders (each with either slash)
+    users = {u for u in (os.environ.get("USERNAME", ""), Path.home().name) if len(u) >= 3}
+
+    def want(key):
+        return not only or "unpack" in only or key in only
 
     def make_zip(path):
         path.parent.mkdir(parents=True, exist_ok=True)
@@ -614,21 +727,46 @@ def unpack_cases(run, only):
             for n in names + ["bin/x64/other.dll", "docs/readme.txt"]:
                 z.writestr(n, (n * 1000).encode())
 
-    def case(label, zip_path, into, members, want, tar=None):
-        into.mkdir(parents=True, exist_ok=True)
-        r = run.unpack(zip_path, into, members, tar)
-        errors = [] if r["kind"] == want else [f"{want} wanted: {said(r)}"]
-        if want == "none":
-            missing = [n for n in members if not (into / n).is_file()]
+    def case(label, zip_path, into, members, want_kind, tar=None, *, same=None, says=(), nothing_left=False,
+             outside=(), more_env=None, number=None):
+        """one --unpack; same: the tree it must give (byte for byte); says: words the trace must hold (the trace is
+        removed before); nothing_left: nothing but the zip in into after it; outside: files that must not appear"""
+        trace.unlink(missing_ok=True)
+        long_name(into).mkdir(parents=True, exist_ok=True)
+        r = run.unpack(zip_path, into, members, tar, more_env=more_env)
+        errors = [] if r["kind"] == want_kind else [f"{want_kind} wanted: {said(r)}"]
+        if number is not None and r["kind"] == want_kind and r["number"] != str(number):
+            errors.append(f"error {number} wanted: {said(r)}")
+        got = tree(into, skip=(Path(zip_path).name,))
+        if want_kind == "none":
+            missing = [n for n in members if n not in got]
             if missing:
                 errors.append(f"not unpacked: {missing}")
-        elif not r["sentence"]:
+        elif not r["sentence"] and want_kind != "stopped":
             errors.append("no sentence for the player")
+        if same is not None and got != same:
+            errors.append(f"not what the real tar gives: {differ(same, got)}")
+        if nothing_left and got:
+            errors.append(f"left in the folder: {sorted(got)[:5]}")
+        for p in outside:
+            if p.exists():
+                errors.append(f"written outside the folder: {p}")
+        text = trace.read_text(encoding="utf-8", errors="replace") if trace.exists() else ""
+        for w in says:
+            if w not in text:
+                errors.append(f"the trace lacks \"{w}\": {text[-400:]!r}")
+        low = text.lower()
+        for secret in list(users) + [str(into), str(run.work), str(run.pkg)]:
+            for form in {secret, secret.replace("\\", "/")}:
+                if form.lower() in low:
+                    errors.append(f"the trace names \"{form}\"")
         print(f"  {'ok  ' if not errors else 'FAIL'} {label}: {said(r)}", flush=True)
-        return result(label, errors, [said(r)])
+        return result(label, errors, [said(r)] + ([f"trace: {text.strip()[-600:]}"] if text else []))
 
     base = run.work / "unpack"
-    if not only or "unpack" in only:
+    shutil.rmtree(base, ignore_errors=True)
+    standin_ok = [] if STANDIN.is_file() else [f"no stand-in {STANDIN}"]
+    if want("unpack-tar"):
         z = base / "plain" / "streamline.zip"
         make_zip(z)
         results.append(case("unpack: the named members out of a zip", z, z.parent, names, "none"))
@@ -636,16 +774,212 @@ def unpack_cases(run, only):
         z = odd / "streamline.zip"
         make_zip(z)
         results.append(case("unpack: in a folder named outside the code page (загрузка ü 下载)", z, odd, names, "none"))
-        z = base / "no-tar" / "streamline.zip"
-        make_zip(z)
-        results.append(case("unpack: no tar.exe", z, z.parent, names, "no-tar", tar=base / "none" / "tar.exe"))
+    layout = base / "layout.zip"
+    layout_zip(layout)
+    by_tar = {}
+    if want("unpack-layout") or want("unpack-odd") or want("unpack-long"):
+        # what the real tar gives for the layout, named members and all of them
+        for key, members in (("named", DLSS_NAMES), ("all", [])):
+            into = base / f"layout-tar-{key}"
+            into.mkdir(parents=True)
+            shutil.copy2(layout, into / "streamline.zip")
+            results.append(case(f"unpack: the Streamline zip's layout by Windows' tar ({key} members)",
+                                into / "streamline.zip", into, members, "none"))
+            by_tar[key] = tree(into, skip=("streamline.zip",))
+
+    def standin_case(label, folder, members, key, tar=STANDIN, **kw):
+        long_name(folder).mkdir(parents=True, exist_ok=True)
+        shutil.copy2(long_name(layout), long_name(folder / "streamline.zip"))
+        says = ["by Windows' tar: " + ("no-tar 2" if tar == nowhere else "unpack 1"), "outcome: none 0"]
+        if tar == STANDIN and "says" not in kw:
+            says.append(STANDIN_SAYS)
+        r = case(label, folder / "streamline.zip", folder, members, "none", tar, same=by_tar[key],
+                 says=kw.pop("says", says), **kw)
+        if tar == STANDIN:
+            r["errors"] += standin_ok
+            r["ok"] = not r["errors"]
+        return r
+
+    if want("unpack-layout"):
+        results.append(standin_case("unpack: tar failing (a stand-in: exit 1, a line on its error output): the "
+                                    "launcher unpacks the named members itself, as the real tar does, the "
+                                    "stand-in's line in the trace", base / "layout-standin", DLSS_NAMES, "named"))
+        results.append(standin_case("unpack: tar failing: every member by the launcher itself, as the real tar does",
+                                    base / "layout-standin-all", [], "all"))
+        results.append(standin_case("unpack: no tar.exe: the launcher unpacks the named members itself",
+                                    base / "layout-no-tar", DLSS_NAMES, "named", tar=nowhere))
+    if want("unpack-odd"):
+        results.append(standin_case("unpack: tar failing, in a folder named in other scripts (Ж загрузка 下载): "
+                                    "the launcher itself", base / "Ж загрузка 下载", DLSS_NAMES, "named"))
+    if want("unpack-long"):
+        deep = base.joinpath(*[f"a-long-folder-name-{i}-of-the-game-installed-deep-down-xxxxxxxx" for i in range(5)])
+        results.append(standin_case(f"unpack: tar failing, in a folder past MAX_PATH ({len(str(deep))} characters): "
+                                    "the launcher itself", deep, DLSS_NAMES, "named",
+                                    says=["by Windows' tar:", "outcome: none 0"]))
+        shutil.rmtree(long_name(base / deep.relative_to(base).parts[0]), ignore_errors=True)  # rmtree's own would not
+    if want("unpack-zip64"):
+        z = base / "zip64-tar" / "zip64.zip"
+        is64 = zip64_zip(z)
+        r = case("unpack: a zip64 zip by Windows' tar", z, z.parent, [], "none")
+        results.append(r)
+        z2 = base / "zip64-standin" / "zip64.zip"
+        z2.parent.mkdir(parents=True)
+        shutil.copy2(z, z2)
+        r = case("unpack: a zip64 zip (sizes, offsets, end record): tar failing, the launcher itself as the real tar",
+                 z2, z2.parent, [], "none", STANDIN, same=tree(z.parent, skip=("zip64.zip",)),
+                 says=[STANDIN_SAYS, "outcome: none 0"])
+        if not is64:
+            r["errors"].append("the test's zip has no zip64 end record")
+            r["ok"] = False
+        results.append(r)
+    if want("unpack-package"):
+        # an update package of this tree: the one given, or one made as release.bat makes it (Windows' tar -a)
+        pkg_zip = run.release if run.release.suffix == ".zip" else base / "package.zip"
+        if pkg_zip == base / "package.zip":
+            subprocess.run([str(Path(os.environ.get("SystemRoot", "C:\\Windows")) / "System32" / "tar.exe"), "-a",
+                            "-cf", str(pkg_zip), "--exclude", "update", "-C", str(run.pkg.parent), run.pkg.name],
+                           check=True, capture_output=True)
+        a, b = base / "package-tar", base / "package-standin"
+        for d in (a, b):
+            d.mkdir(parents=True)
+        results.append(case(f"unpack: an update package of this tree ({pkg_zip.name}) by Windows' tar", pkg_zip, a, [],
+                            "none"))
+        results.append(case("unpack: the update package, tar failing: the launcher itself, as the real tar", pkg_zip,
+                            b, [], "none", STANDIN, same=tree(a), says=[STANDIN_SAYS, "outcome: none 0"]))
+        shutil.rmtree(a, ignore_errors=True)
+        shutil.rmtree(b, ignore_errors=True)
+    if want("unpack-real"):
+        vendor = os.environ.get("CV_VENDOR_DIR")
+        real = Path(vendor) / VENDOR if vendor else None
+        if real and real.is_file():
+            a, b = base / "real-tar", base / "real-standin"
+            for d in (a, b):
+                d.mkdir(parents=True)
+            results.append(case("unpack: NVIDIA's real Streamline zip by Windows' tar (the launcher's members)",
+                                real, a, DLSS_NAMES, "none"))
+            results.append(case("unpack: the real Streamline zip, tar failing: the launcher itself, as the real tar",
+                                real, b, DLSS_NAMES, "none", STANDIN, same=tree(a),
+                                says=[STANDIN_SAYS, "outcome: none 0"]))
+            shutil.rmtree(a, ignore_errors=True)
+            shutil.rmtree(b, ignore_errors=True)
+        else:
+            print("  skip the real Streamline zip: CV_VENDOR_DIR does not hold it", flush=True)
+            results.append(result("unpack: the real Streamline zip (skipped: CV_VENDOR_DIR does not hold it)", [],
+                                  ["skipped"]))
+    # the failures: refused by both ways, nothing left placed and nothing outside the folder
+    if want("unpack-broken"):
         z = base / "broken" / "streamline.zip"
         z.parent.mkdir(parents=True, exist_ok=True)
         z.write_bytes(random.Random(7).randbytes(100000))
-        results.append(case("unpack: a broken zip", z, z.parent, names, "unpack"))
+        results.append(case("unpack: a broken zip: both ways fail, \"unzip\"", z, z.parent, names, "unzip",
+                            nothing_left=True, says=["by Windows' tar: unpack", "outcome: unzip 1392"]))
+    if want("unpack-missing"):
         z = base / "missing" / "streamline.zip"
-        make_zip(z)
-        results.append(case("unpack: a member not in the zip", z, z.parent, names + ["bin/x64/not-there.dll"], "unpack"))
+        layout_zip(z)
+        results.append(case("unpack: a member not in the zip: both ways fail, nothing placed", z, z.parent,
+                            DLSS_NAMES + ["bin/x64/not-there.dll"], "unzip", number=2, nothing_left=True,
+                            says=["by Windows' tar: unpack", "not-there.dll not in the zip", "outcome: unzip 2"]))
+    if want("unpack-climb"):
+        for label, bad, folder in (("..\\x", "..\\climbed.txt", "climb-back"), ("../x", "../climbed.txt", "climb"),
+                                   ("a/../../x", "a/../../climbed.txt", "climb-deep"),
+                                   ("an absolute path", "/climbed.txt", "climb-root"),
+                                   ("a drive", "C:climbed.txt", "climb-drive"),
+                                   (".. and a space", "a/.. /climbed.txt", "climb-space")):
+            into = base / folder / "in"
+            z = into / "streamline.zip"
+            bad_zip(z, bad)
+            results.append(case(f"unpack: tar failing, a member that climbs out ({label}): refused, nothing placed", z,
+                                into, [], "unzip", STANDIN, number=161, nothing_left=True,
+                                outside=[base / folder / "climbed.txt", base / "climbed.txt"],
+                                says=["would leave the folder", "outcome: unzip 161"]))
+        # the real tar too, with the folder's own path in the member's name: the trace says it without the folder
+        into = base / "climb-tar" / "in"
+        z = into / "streamline.zip"
+        bad_zip(z, str(into).replace("\\", "/") + "/../climbed.txt")
+        results.append(case("unpack: a member that climbs out, named with the folder's path, by both ways: refused, "
+                            "nothing placed, the trace without the folder or the user's name", z, into, [], "unzip",
+                            number=161, nothing_left=True, outside=[into.parent / "climbed.txt"],
+                            says=["by Windows' tar: unpack", "<folder>/../climbed.txt", "outcome: unzip 161"]))
+    if want("unpack-crc"):
+        for tar, how in ((STANDIN, "tar failing"), (None, "by both ways")):
+            into = base / f"crc-{'standin' if tar else 'tar'}"
+            crc_zip(into / "streamline.zip")
+            results.append(case(f"unpack: a member with a wrong CRC, {how}: refused, nothing placed",
+                                into / "streamline.zip", into, [], "unzip", tar, number=23, nothing_left=True,
+                                says=["CRC-32", "outcome: unzip 23"]))
+    if want("unpack-cut"):
+        for tar, how in ((STANDIN, "tar failing"), (None, "by both ways")):
+            into = base / f"cut-{'standin' if tar else 'tar'}"
+            into.mkdir(parents=True)
+            data = long_name(layout).read_bytes()
+            (into / "streamline.zip").write_bytes(data[:len(data) * 6 // 10])
+            results.append(case(f"unpack: a cut zip, {how}: refused, nothing placed", into / "streamline.zip", into,
+                                DLSS_NAMES, "unzip", tar, number=1392, nothing_left=True,
+                                says=["not a zip it can read", "outcome: unzip 1392"]))
+    if want("unpack-stop"):
+        # a stop (the launcher's close, CV_TEST_STOP_FILE) once the launcher's own unpacking has begun: it ends within
+        # a moment, "stopped", nothing left; and a stop while tar runs: no second way at all
+        into = base / "stop"
+        into.mkdir(parents=True)
+        z = into / "big.zip"
+        with zipfile.ZipFile(z, "w", zipfile.ZIP_DEFLATED) as zf:
+            zf.writestr("a.txt", b"first\n")
+            chunk = bytes(8 << 20)
+            for i in range(4):
+                with zf.open(f"big{i}.bin", "w", force_zip64=True) as f:
+                    for _ in range(64):
+                        f.write(chunk)
+        stop = base / "stop-now"
+        stop.unlink(missing_ok=True)
+        trace.unlink(missing_ok=True)
+        report = run.pkg / "update" / "fetch.txt"
+        report.unlink(missing_ok=True)
+        errors, took = [], None
+        p = subprocess.Popen([str(run.launcher), "--unpack", str(z), str(into), "--tar", str(STANDIN)], cwd=run.pkg,
+                             env=dict(run.env, CV_TEST_STOP_FILE=str(stop)), stdout=subprocess.DEVNULL,
+                             stderr=subprocess.DEVNULL)
+        try:
+            launcher_test.wait(lambda: (into / "a.txt").exists() or p.poll() is not None, 60, poll=0.01)
+            if p.poll() is not None:
+                errors.append(f"it ended (exit {p.returncode}) before the stop could be made")
+            else:
+                stop.write_text("stop")
+                started = time.time()
+                try:
+                    p.wait(timeout=30)
+                    took = round(time.time() - started, 2)
+                    if took > 3:
+                        errors.append(f"it took {took} s to stop")
+                except subprocess.TimeoutExpired:
+                    errors.append("still unpacking 30 s after the stop")
+        finally:
+            if p.poll() is None:
+                p.kill()
+                p.wait(timeout=10)
+        lines = report.read_text(encoding="utf-8", errors="replace").splitlines() if report.exists() else []
+        if not lines or lines[0].split()[0] != "stopped":
+            errors.append(f"\"stopped\" wanted: {lines}")
+        left = tree(into, skip=("big.zip",))
+        if left:
+            errors.append(f"left in the folder: {sorted(left)}")
+        text = trace.read_text(encoding="utf-8", errors="replace") if trace.exists() else ""
+        if "launcher: stopped" not in text:
+            errors.append(f"the trace does not say the launcher's unpacking stopped: {text[-300:]!r}")
+        print(f"  {'ok  ' if not errors else 'FAIL'} unpack-stop: stopped in {took} s, {lines}", flush=True)
+        results.append(result("unpack: a stop during the launcher's own unpacking ends it within a moment, nothing "
+                              "left", errors + standin_ok, [f"stopped in {took} s"]))
+        stop.write_text("stop")
+        into2 = base / "stop-tar"
+        into2.mkdir(parents=True)
+        shutil.copy2(layout, into2 / "streamline.zip")
+        r = case("unpack: a stop while tar runs: \"stopped\", no second way", into2 / "streamline.zip", into2,
+                 DLSS_NAMES, "stopped", STANDIN, nothing_left=True, more_env={"CV_TEST_STOP_FILE": str(stop)})
+        text = trace.read_text(encoding="utf-8", errors="replace") if trace.exists() else ""
+        if "own reader" in text:
+            r["errors"].append(f"the launcher unpacked after a stop: {text[-300:]!r}")
+            r["ok"] = False
+        results.append(r)
+        shutil.rmtree(into, ignore_errors=True)
     return results
 
 
@@ -974,6 +1308,15 @@ def main():
     if not installed:
         return 2
     root, pkg, env, _ = installed
+    # a launcher without the --fetch mode (one of 1.15.0 or before: suite.py --no-packages on a tree without packages of
+    # its own tests out/release's published package) would open its window at every case and wait out each timeout.
+    # Its program is looked at, not run: --fetch's report, fetch.txt, is named in every launcher that has the mode (the
+    # switch itself is compiled into a comparison of numbers)
+    if b"fetch.txt" not in (pkg / ("CastlevaniaLauncher" + EXE)).read_bytes():
+        print(f"The launcher of {release} has no --fetch mode (1.15.0 or before): these tests need a package or build "
+              "of the tree under test.", flush=True)
+        shutil.rmtree(root, ignore_errors=True)
+        return 2
     launcher_test.set_settings(pkg, launcher_language="en", update_check=False)
     data = random.Random(38).randbytes(SIZE)
     tls = None
@@ -994,6 +1337,7 @@ def main():
                                      "amd_fidelityfx_loader_dx12.dll": data,
                                      "small.bin": random.Random(39).randbytes(2 << 20)}, tls=tls)
     run = Run(pkg, env, out, server, data)
+    run.release = release  # the package given (the unpacking's update package when it is a zip)
     if tls:
         run.tls_cert, run.wgetrc = Path(tls[0]), Path(tls[0]).parent / "wgetrc"
     results = []

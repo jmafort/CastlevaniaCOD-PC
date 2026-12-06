@@ -1283,10 +1283,13 @@ def tests():
         # a redirect, to another host too, no Range, a file changed between two requests, a trickle, no connection, a
         # read-only folder, a full disk; Windows' tar; the vendors' files placed only once checked; the note and the
         # update row in each language; the window closed mid-download), the package's launcher, else the build's;
-        # download-core its few core cases, in the release tier
-        {"name": "download", "cmd": [str(HERE / "download_test.py"), str(pkg or dev_build())], "needs": []},
+        # download-core its few core cases, in the release tier. Round 6: when Windows' tar is missing or fails the
+        # launcher unpacks the zip itself (the same files as tar's, nothing placed from a bad zip, a stop honoured)
+        {"name": "download", "cmd": [str(HERE / "download_test.py"), str(pkg or dev_build())], "needs": [],
+         "env": folder_env("vendor", "CV_VENDOR_DIR")},  # round 6: the real Streamline zip unpacked, when it is there
         {"name": "download-core", "cmd": [str(HERE / "download_test.py"), str(pkg or dev_build()), "--only",
-                                          "cut-once,reset-once,404,redirect-host-cut,window-close"], "needs": []},
+                                          "cut-once,reset-once,404,redirect-host-cut,window-close,unpack-layout,"
+                                          "unpack-climb"], "needs": []},
         {"name": "launcher", "cmd": [str(HERE / "launcher_test.py"), pkgs, str(d.get("usa", "")), str(d.get("eu", ""))]
          + (["--other", str(d["other"])] if "other" in d else []),
          "quick": True, "needs": ["package", "usa", "eu"]},

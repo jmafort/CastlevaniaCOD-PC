@@ -133,7 +133,10 @@ On top of Pazzi7054's port:
   and to try again in a few minutes. The check is a switch on the Game page (`update_check`, on by default). The
   release a folder holds is `version.txt` beside the launcher, which `release.bat` and `tools/linux/release.sh` write
   into the packages; a build folder without one is never offered an update. On Linux the launcher downloads with
-  `curl` (or `wget`) and unpacks with `tar`, as desktop Linux has them. Its downloads (an update, AMD's and NVIDIA's
+  `curl` (or `wget`) and unpacks with `tar`, as desktop Linux has them. On Windows it unpacks with Windows' own
+  `tar.exe`, and when that is missing or fails, with a zip reader of its own; what tar said is then kept in
+  `update\download-trace.txt` (without your user name or folder), a file to attach to a report.
+  Its downloads (an update, AMD's and NVIDIA's
   files) go straight to the game's folder through the system's proxy settings, and stay on https on every hop of the
   way (an http address on it is never asked); one cut short, stalled or trickling is tried again a few times and
   continued where it stopped (through GitHub's redirect to its file host too) when the server still has the same
