@@ -1,0 +1,26 @@
+{
+  "name": "totitle-movie",
+  "note": "The settings menu's Return to title over the new game's opening movie, where Back + Start uses the older way (title-combo-pause): the menu opened over the movie by the sticks, the D-pad to Return to title, A, Left to Yes, A: the menu closes, nothing happens for the hold's remaining 1.5 s (the game's own return cannot take it in a movie), then the game starts again for its title, Back + Start's setting off, and the relaunched game reaches its title taking input.",
+  "settings": {"title_combo": false},
+  "env": {"XBE_VIRTUAL_PAD": "1"},
+  "steps": [
+    {"until": "movies.name == 'st00_00'", "timeout": 55, "poll": "3f:wait"},
+    {"press": "0f:l3+r3:5f,10f:wait:20f", "expect": ["settings_menu", "'totitle' in menu_controls", "'totitle.off' not in menu_controls"]},
+    {"until": "'focus.totitle' in menu_controls or 'focus.quit' in menu_controls or 'focus.Reset to defaults' in menu_controls or 'focus.Close' in menu_controls",
+     "poll": "0f:down:3f,4f:wait:4f", "timeout": 20, "note": "the D-pad down to the menu's foot"},
+    {"until": "'focus.totitle' in menu_controls", "poll": "0f:right:3f,4f:wait:4f",
+     "poll_by": [["'focus.Close' in menu_controls or 'focus.quit' in menu_controls", "0f:left:3f,4f:wait:4f"]], "timeout": 10},
+    {"press": "0f:a:5f,10f:wait:10f", "expect": ["'focus.totitle.no' in menu_controls"]},
+    {"press": "0f:left:5f,10f:wait:10f", "expect": ["'focus.totitle.yes' in menu_controls"]},
+    {"press": "0f:a:5f,10f:wait:30f", "note": "Yes: the menu closes; the movie plays on, nothing taken yet",
+     "expect": ["not settings_menu", "found(runlog, 'menu: Return to title: asked')", "movies.name == 'st00_00'",
+                "same_window", "not found(runlog, 'Relaunched')", "not found(runlog, 'title: the menu')"]},
+    {"press": "0:wait:2500", "note": "the older way, 1.5 s after Yes as at the hold's 2.5 s",
+     "expect": ["found(log, \"title: the menu's Return to title, the game started again for its title\")"]},
+    {"until": "ui.screen == 'title' and ui.title.live == 1", "timeout": 60, "poll": "10f:wait", "stable": 2, "why": "ui",
+     "shot": "relaunched-title", "judge": false, "note": "the relaunched game at its title taking input",
+     "expect": ["found(runlog, 'Relaunched')", "not screen.flat"]}
+  ],
+  "watchdog": 240,
+  "after": "title-new.json"
+}

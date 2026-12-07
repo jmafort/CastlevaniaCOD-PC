@@ -325,6 +325,8 @@ AREAS_BY_SCENARIO = {
     "menu-scroll": ("settings-menu",), "menu-fit": ("settings-menu",), "menu-drag": ("settings-menu",),
     "menu-language": ("settings-menu", "language"),
     "quit-pad": ("settings-menu", "input-pad"), "quit-keys": ("settings-menu", "input-keys-mouse"),
+    "totitle-pad": ("settings-menu", "input-pad", "boot", "saves"), "totitle-keys": ("settings-menu", "input-keys-mouse", "boot"),
+    "totitle-movie": ("settings-menu", "input-pad", "boot", "movies"),
     "keys-rebind": ("input-keys-mouse", "settings-menu", "settings-file"), "keys-rebind-play": ("input-keys-mouse", "settings-menu"), "ao": ("shadows", "render-aa-upscale"),
     "keys-capture": ("input-keys-mouse", "settings-menu", "language"), "keys-capture-held": ("input-keys-mouse", "settings-menu"),
     "settings-file": ("settings-file", "settings-menu"), "settings-file-folder": ("settings-file",),
@@ -1145,6 +1147,12 @@ def tests():
         # the USA release, by keyboard on the European one (the menu is the port's: one run of each)
         scenario("quit-pad", needs=["save:user19eu"]),
         scenario("quit-keys", *eu, test="quit-keys-eu", needs=["eu", "save:user19eu"]),
+        # beside issue 39: Return to title in the menu, asked first, then what Back + Start does (its setting off): by
+        # controller on the USA release (the entry disabled at the title, then the game's own return from play), by
+        # keyboard on the European one at 960x540 (the signs), and over the opening movie (the older way, a relaunch)
+        scenario("totitle-pad", needs=["save:user19eu"]),
+        scenario("totitle-keys", *eu, test="totitle-keys-eu", needs=["eu", "save:user19eu"]),
+        scenario("totitle-movie"),
         # 1.8.0: ambient occlusion with no anti-aliasing, the renderer's own TAA, 16:10 at the Steam Deck's size, an HD
         # movie pack, a texture pack's material maps; anti-aliasing, upscaling and frame generation with AMD's and
         # NVIDIA's files (Windows)

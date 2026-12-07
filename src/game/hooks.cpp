@@ -528,14 +528,15 @@ extern std::recursive_mutex g_card_job_mutex;
 #define CV_CARD_DISPATCH CV_PICK(00341EF0, 00343B00)
 #define CV_CARD_RELEASE CV_PICK(003415D0, 003431E0)
 
-// Taken once title_combo has been on in this run, and from then on whatever the setting says (a change in the
-// settings menu must not let one side lock and the other not): with it never on, as the game ships, nothing asks
-// for the lock and the game's save code runs as it always has
+// Taken once title_combo has been on in this run, or the settings menu has asked its Return to title question, and
+// from then on whatever the setting says (a change in the settings menu must not let one side lock and the other
+// not): with neither, as the game ships, nothing asks for the lock and the game's save code runs as it always has
 extern bool g_title_combo;  // keyboard.cpp
+extern std::atomic<bool> g_title_armed;  // keyboard.cpp: the settings menu's Return to title has asked its question
 static std::unique_lock<std::recursive_mutex> CardLock() {
     static std::atomic<bool> used{false};
     std::unique_lock lock(g_card_job_mutex, std::defer_lock);
-    if (g_title_combo) used = true;
+    if (g_title_combo || g_title_armed) used = true;
     if (used) lock.lock();
     return lock;
 }
@@ -563,6 +564,7 @@ bool ReturnToTitleHeld(int milliseconds, bool claim);
 bool TitleReturnInPlay(const uint8_t* base);
 void ResetPlayInput();
 void RecordTitleReturn();
+bool TitleByMenu();
 void ResetBoomCamera();
 void CancelWarp();
 void ClearSeenEnemies();
@@ -640,5 +642,6 @@ X86_FUNC(CV_HOOK(CV_SET_FLAG)) {
     CancelWarp();
     ResetBoomCamera();
     ResetPlayInput();
-    LOGR("title: Back and Start held, returning to the title at frame %u", unsigned(d3d::Swaps()));
+    if (TitleByMenu()) LOGR("title: the menu's Return to title, returning to the title at frame %u", unsigned(d3d::Swaps()));
+    else LOGR("title: Back and Start held, returning to the title at frame %u", unsigned(d3d::Swaps()));
 }

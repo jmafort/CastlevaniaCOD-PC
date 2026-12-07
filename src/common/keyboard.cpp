@@ -981,13 +981,41 @@ bool TitleButtonsDown() {
 // tests (telemetry "title_hold", TitleHoldJson): how long the hold that was last claimed had lasted at its last pad sample
 std::atomic<int64_t> g_title_claimed_ms{-1};
 
+// The settings menu's Return to title (menu.cpp): its Yes asks here (RequestTitleReturn), and the ask is what a hold of
+// Back and Start is once it has lasted its second, with neither the setting nor the buttons: the same guards take it
+// at the same moments (the game's own return in play, the pause pages it closes first; the relaunch where the hold's
+// is, 1.5 s on as at the hold's 2.5 s), it waits as the hold does while a save is written, and it is taken once. It
+// goes if the game leaves play by itself first (TitleAsked). The menu's question arms the save lock (hooks.cpp
+// CardLock) as the setting does
+std::atomic<int64_t> g_title_asked{kReleased};  // when the menu's Yes asked, kReleased none
+std::atomic<bool> g_title_armed{false};         // the menu's question has been up in this run
+std::atomic<bool> g_title_by_menu{false};       // the return last taken was the menu's
+constexpr int64_t kTitleAskedHeld = 1000;       // the hold an ask counts as at once
+
+void ArmTitleReturn() { g_title_armed = true; }
+void RequestTitleReturn() {
+    g_title_armed = true;
+    g_title_asked = TitleMilliseconds();
+}
+bool TitleByMenu() { return g_title_by_menu; }
+
 bool ReturnToTitleHeld(int milliseconds, bool claim) {
+    int64_t asked = g_title_asked.load();
+    if (asked >= 0 && !MenuOpen()) {
+        if (TitleMilliseconds() - asked + kTitleAskedHeld < milliseconds) return false;
+        if (claim && !g_title_asked.compare_exchange_strong(asked, kReleased)) return false;
+        if (claim) g_title_by_menu = true;
+        return true;
+    }
     int64_t since = g_title_since.load();
     int64_t held = g_title_sample.load() - since;
     bool ok = since >= 0 && held >= milliseconds &&
               g_title_combo && !MenuOpen() && TitleButtonsDown() &&
               (!claim || g_title_since.compare_exchange_strong(since, kConsumed));
-    if (ok && claim) g_title_claimed_ms = held;
+    if (ok && claim) {
+        g_title_claimed_ms = held;
+        g_title_by_menu = false;
+    }
     return ok;
 }
 
@@ -1024,7 +1052,45 @@ bool TitleReturnInPlay(const uint8_t* base) {
 void RecordTitleReturn();
 void RecordTitleArmed(int64_t since);
 
+// the settings menu (Return to title's entry): where the hold would do something (in play: not the title or its pages)
+bool TitleReturnPossible() { return TitleInPlay(mem::Base()); }
+
+// the older way back, where the game's own return has not taken the hold (a movie, a story scene, Game Over, a pause
+// page's dialog): the game started again for its title, the card lock held to the end
+[[noreturn]] static void RelaunchForTitle() {
+    RecordTitleReturn();
+    if (g_title_by_menu) LOGR("title: the menu's Return to title, the game started again for its title");
+    else LOGR("title: Back and Start held, the game started again for its title");
+    audio::g_paused = true;  // the mixer would play the last sounds on while the next start comes up
+    std::string exe;
+#ifdef _WIN32
+    wchar_t self[MAX_PATH] = {};
+    GetModuleFileNameW(nullptr, self, MAX_PATH);
+    exe = fs::path(self).stem().string();
+#else
+    std::error_code ec;
+    exe = fs::read_symlink("/proc/self/exe", ec).filename().string();
+#endif
+    kernel::Relaunch(exe.c_str());
+}
+
+// the menu's ask, at each pad read: gone if the game has left play by itself, else relaunched as a hold is at 2.5 s
+static void TitleAsked() {
+    int64_t asked = g_title_asked.load();
+    if (asked < 0) return;
+    if (!TitleInPlay(mem::Base())) {
+        if (g_title_asked.compare_exchange_strong(asked, kReleased))
+            LOGR("title: the menu's Return to title dropped: the game left play by itself");
+        return;
+    }
+    if (!ReturnToTitleHeld(2500, false)) return;
+    std::unique_lock card_lock(g_card_job_mutex, std::try_to_lock);
+    if (!card_lock || !TitleReturnInPlay(mem::Base()) || !ReturnToTitleHeld(2500, true)) return;
+    RelaunchForTitle();
+}
+
 void TitleCombo(input::Pad& p, bool menu_input) {
+    TitleAsked();
     auto buttons = p.buttons & (kStart | kBack);
     if (!g_title_combo || buttons != (kStart | kBack)) {
         auto since = g_title_since.load();
@@ -1052,19 +1118,7 @@ void TitleCombo(input::Pad& p, bool menu_input) {
     if (!ReturnToTitleHeld(2500, false)) return;
     std::unique_lock card_lock(g_card_job_mutex, std::try_to_lock);
     if (!card_lock || !TitleReturnInPlay(mem::Base()) || !ReturnToTitleHeld(2500, true)) return;
-    RecordTitleReturn();
-    LOGR("title: Back and Start held, the game started again for its title");
-    audio::g_paused = true;  // the mixer would play the last sounds on while the next start comes up
-    std::string exe;
-#ifdef _WIN32
-    wchar_t self[MAX_PATH] = {};
-    GetModuleFileNameW(nullptr, self, MAX_PATH);
-    exe = fs::path(self).stem().string();
-#else
-    std::error_code ec;
-    exe = fs::read_symlink("/proc/self/exe", ec).filename().string();
-#endif
-    kernel::Relaunch(exe.c_str());
+    RelaunchForTitle();
 }
 
 // The mouse turning the camera (mouse_camera): while the game window is in front and the settings menu closed, the

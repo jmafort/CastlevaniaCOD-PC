@@ -431,6 +431,7 @@ right stick, which turns the camera, to look at what a setting changes; Escape, 
 controller runs it all: the d-pad (or left stick) moves and A chooses, LB and RB turn its pages, B or Start closes it,
 and the buttons held as it closes do not reach the game. By Calm-Consideration41.
 **Quit game**, at its foot between Reset to defaults and Close (a power sign where its words do not fit), closes the game as closing its window does, after a question (No first): progress since the last save is lost. For a controller alone in full screen (issue 39).
+**Return to title**, beside Quit game (a house where its words do not fit), goes back to the title screen as holding Back + Start does, whether that setting is on or not, after the same kind of question; at the title it is greyed out.
 
 ### Display
 - **Any Resolution** - Renders at your display's resolution instead of 640x480.

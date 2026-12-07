@@ -145,6 +145,20 @@
       ]
     },
     {
+      "press": "0:menumouse=totitle/left,0f:wait:20f",
+      "shot": "foot",
+      "stop_on_fail": false,
+      "note": "the foot at the title: Return to title there but disabled, clicked it asks nothing, the help box says why in the language; the four buttons on one row, none over another",
+      "expect": [
+        "'totitle.off' in menu_controls",
+        "'totitle.no' not in menu_controls",
+        "found(runlog, 'menu: Return to title') == []",
+        "{'en': 'Already at the title screen.', 'pt-BR': 'Já está na tela de título.', 'es': 'Ya estás en la pantalla de título.', 'it': 'Sei già alla schermata del titolo.', 'ru': 'Вы уже на титульном экране.', 'fr': \"Vous êtes déjà à l'écran titre.\", 'de': 'Bereits auf dem Titelbildschirm.'}[(saved.launcher_language or 'en')] in menu_texts",
+        "menu_places['Reset to defaults'][1] == menu_places['totitle'][1] == menu_places['quit'][1] == menu_places['Close'][1]",
+        "menu_places['Reset to defaults'][2] < menu_places['totitle'][0] and menu_places['totitle'][2] < menu_places['quit'][0] and menu_places['quit'][2] < menu_places['Close'][0]"
+      ]
+    },
+    {
       "click": "Close",
       "press": "0f:wait:20f",
       "expect": [
