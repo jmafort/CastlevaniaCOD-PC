@@ -208,7 +208,7 @@ SESSIONS = {
               "door-arrows", "mouse-camera", "boom-balcony", "boom-channel",
               "boom-temple-slope", "boom-warp-pad", "boom-clock", "boom-open", "boom-corner", "boom-fade", "volume"],
     "usa-lock": ["lockon-new", "mouse-lockon"],
-    "wide": ["filters-pack", "qol", "wide-1610", "lockon"],
+    "wide": ["filters-pack", "qol", "wide-1610", "wide-ultra", "lockon"],
     "eu": ["newgame-eu", "texpack-eu", "hud-levelup-eu", "buttons-xbox-eu", "speed-eu", "wide-1610-eu", "moai-off-eu",
            "moai-on-eu", "sprint-eu", "sprint-stays-eu", "shadow-eu", "stick-eu", "vpad-eu",
            "vpad-ps2-eu", "door-arrows-eu", "mouse-camera-eu", "boom-clock-eu", "boom-open-eu", "boom-corner-eu",
@@ -323,7 +323,7 @@ AREAS_BY_SCENARIO = {
     "keys-rebind": ("input-keys-mouse", "settings-menu", "settings-file"), "keys-rebind-play": ("input-keys-mouse", "settings-menu"), "ao": ("shadows", "render-aa-upscale"),
     "keys-capture": ("input-keys-mouse", "settings-menu", "language"), "keys-capture-held": ("input-keys-mouse", "settings-menu"),
     "settings-file": ("settings-file", "settings-menu"), "settings-file-folder": ("settings-file",),
-    "taa": ("render-aa-upscale",), "wide-1610": ("widescreen", "hud"), "movies-hd": ("movies",),
+    "taa": ("render-aa-upscale",), "wide-1610": ("widescreen", "hud"), "wide-ultra": ("widescreen", "hud"), "movies-hd": ("movies",),
     "movie-brightness": ("movies",), "subtitles": ("subtitles", "movies"), "volume": ("audio", "settings-menu"),
     "surface": ("texpack",), "aa": ("render-aa-upscale",), "aa-dlss": ("render-aa-upscale",),
     "fg": ("render-aa-upscale",), "dlss-linux": ("render-aa-upscale",), "fsr-linux": ("render-aa-upscale",),
@@ -1099,6 +1099,8 @@ def tests():
         scenario("ao"),
         scenario("taa"),  # Linux's anti-aliasing, on Windows by XBE_TAA
         scenario("wide-1610", quick=True),
+        # 21:9, 32:9 and Auto (the screen's own shape): an ultrawide screen filled without bars (issue 4)
+        scenario("wide-ultra"),
         scenario("wide-1610", "--set", "translation=PTBR-PS2", test="wide-1610-ptbr",
                  needs=["translation"], env=folder_env("translation", "CV_MODS")),
         *(scenario("wide-1610", *eu, "--set", f"game_language={lang}", test="wide-1610-eu" + suffix,

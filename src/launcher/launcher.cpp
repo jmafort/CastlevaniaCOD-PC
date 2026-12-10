@@ -2228,6 +2228,22 @@ struct Updater {
 
 using KeyMap = std::array<std::array<uint16_t, 2>, cv::kKeyInputCount>;
 
+// widescreen_aspect's codes, as the SDK's app/app.h reads them (WideAspectSetting there): 169 16:9, 1610 16:10,
+// 219 21:9, 329 32:9, kWideAuto the screen's own shape; anything else 16:9
+constexpr uint32_t kWideAuto = 1;
+uint32_t WideAspectSetting(int64_t v) {
+    return v == 1610 || v == 219 || v == 329 || v == kWideAuto ? uint32_t(v) : 169u;
+}
+const char* WideAspectName(uint32_t code) {
+    switch (code) {
+        case 1610: return "16:10";
+        case 219: return "21:9";
+        case 329: return "32:9";
+        case kWideAuto: return T("Auto");
+        default: return "16:9";
+    }
+}
+
 // the keyboard's keys at first (common/keys.h)
 KeyMap DefaultKeys() {
     KeyMap k{};
@@ -2246,7 +2262,7 @@ struct Settings {
     uint32_t hdr_scene_nits = 200;
     uint32_t frame_generation = 0;      // 0 off, 1 AMD FSR 3, 2 NVIDIA DLSS (the SDK's, from the next start)
     bool widescreen = true;
-    uint32_t widescreen_aspect = 169;  // 169 (16:9) or 1610 (16:10)
+    uint32_t widescreen_aspect = 169;  // 169 (16:9), 1610 (16:10), 219 (21:9), 329 (32:9) or kWideAuto (the screen's)
     bool fps_counter = false;
     bool pause_on_focus_loss = true;
     uint32_t menu_key = VK_F10;
@@ -2329,7 +2345,7 @@ struct Settings {
         hdr_scene_nits = rest["hdr_scene_nits"].value_or(hdr_scene_nits);
         frame_generation = std::min(rest["frame_generation"].value_or(frame_generation), 2u);
         widescreen = rest["widescreen"].value_or(widescreen);
-        widescreen_aspect = rest["widescreen_aspect"].value_or(widescreen_aspect) == 1610 ? 1610u : 169u;
+        widescreen_aspect = WideAspectSetting(rest["widescreen_aspect"].value_or(int64_t(widescreen_aspect)));
         fps_counter = rest["fps_counter"].value_or(fps_counter);
         pause_on_focus_loss = rest["pause_on_focus_loss"].value_or(pause_on_focus_loss);
         menu_key = rest["menu_key"].value_or(menu_key);
@@ -4239,7 +4255,7 @@ private:
         } tiles[] = {{T("Display"), mode + "  |  " + res, kDisplay},
                      {T("Graphics quality"), quality, kGraphics},
                      {T("Widescreen"),
-                      settings_.widescreen ? F("On ({}, Hor+)", {settings_.widescreen_aspect == 1610 ? "16:10" : "16:9"})
+                      settings_.widescreen ? F("On ({}, Hor+)", {WideAspectName(settings_.widescreen_aspect)})
                                            : T("Off (4:3)"),
                       kView},
                      {T("Menu key"), KeyName(settings_.menu_key) + "  |  L3 + R3", kGame}};
@@ -4402,11 +4418,14 @@ private:
         Section(T("WIDESCREEN"));
         BeginCard("wide");
         BeginSetting(T("Widescreen"), T("More of the world at the sides, nothing stretched: 16:9 for most screens, 16:10 "
-                                        "for 16:10 ones such as 1920x1200. Off shows the game in 4:3, as on an old TV."),
+                                        "for 16:10 ones such as 1920x1200, 21:9 and 32:9 for ultrawide ones; Auto takes "
+                                        "the screen's own shape. Off shows the game in 4:3, as on an old TV."),
                      true);
         {
+            // the new shapes after the old, so a choice keeps its place (launcher_test.py clicks wide.2 for 16:10)
             uint32_t wide = settings_.widescreen ? settings_.widescreen_aspect : 0;
-            if (Segmented<uint32_t>("wide", wide, {0, 169, 1610}, {T("Off"), "16:9", "16:10"})) {
+            if (Segmented<uint32_t>("wide", wide, {0, 169, 1610, 219, 329, kWideAuto},
+                                    {T("Off"), "16:9", "16:10", "21:9", "32:9", T("Auto")})) {
                 settings_.widescreen = wide != 0;
                 if (wide) settings_.widescreen_aspect = wide;
             }
