@@ -699,10 +699,13 @@ void GraphicsTab(bool& save) {
 void WidescreenRows(bool& save) {
     app::Settings& s = app::Get();
     Row(T("Widescreen"), T("More of the world at the sides, nothing stretched: 16:9 for most screens, 16:10 for 16:10 "
-                           "ones such as 1920x1200. Off shows the game in 4:3, as on an old TV."));
+                           "ones such as 1920x1200, 21:9 and 32:9 for ultrawide ones; Auto takes the screen's own "
+                           "shape. Off shows the game in 4:3, as on an old TV."));
     {
+        // the new shapes after the old, so a choice keeps its place (the tests click by it)
         uint32_t wide = s.widescreen ? s.widescreen_aspect : 0;
-        if (Choice<uint32_t>("##wide", wide, {0, 169, 1610}, {Name("Off"), Raw("16:9"), Raw("16:10")})) {
+        if (Choice<uint32_t>("##wide", wide, {0, 169, 1610, 219, 329, app::kWideAuto},
+                             {Name("Off"), Raw("16:9"), Raw("16:10"), Raw("21:9"), Raw("32:9"), Name("Auto")})) {
             s.widescreen = wide != 0;
             if (wide) s.widescreen_aspect = wide;
             save = true;

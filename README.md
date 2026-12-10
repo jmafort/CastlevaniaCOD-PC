@@ -96,6 +96,8 @@ On top of Pazzi7054's port:
 - **HDR** - fire, magic and light brighter than the rest on an HDR display, on Windows and on a Linux desktop in HDR.
   By Calm-Consideration41 (on Linux, this fork's).
 - **16:10 widescreen** - for the Steam Deck and 16:10 monitors, beside 16:9. By Calm-Consideration41.
+- **Ultrawide widescreen** - 21:9 and 32:9 beside 16:9 and 16:10, and Auto, the screen's own shape (3440x1440 filled
+  without bars): more of the world at the sides, the HUD at the corners, the pause menu's columns toward the sides.
 - **The settings menu by controller** - LB and RB turn its pages, B and Start close it. By Calm-Consideration41.
 - **Sprint** - a click of L3 (the left stick pressed in) or of Left Shift while Hector walks, and he sprints until the
   stick is let go: 1.25, 1.5 or 2 times his walk, off by default. Only his walk speeds up. With Sprint stays on, a click
@@ -412,7 +414,8 @@ and the buttons held as it closes do not reach the game. By Calm-Consideration41
 - **Any Resolution** - Renders at your display's resolution instead of 640x480.
 - **Display Modes** - Fullscreen, borderless or windowed, with vsync.
 - **Widescreen** - On a 16:9 or 16:10 display (16:10 for the Steam Deck's 1280x800 and 16:10 monitors: **Widescreen**
-  16:9 or 16:10) the game is shown in that shape with more of the world at the sides (Hor+), without stretching. The HUD, text and movies stay 4:3 in the middle; the backdrops of the menus, the map and the
+  16:9 or 16:10), or an ultrawide one (**21:9** as 2560x1080, **32:9** as 5120x1440, or **Auto**, the screen's own
+  shape: 3440x1440 filled without bars) the game is shown in that shape with more of the world at the sides (Hor+), without stretching. The HUD, text and movies stay 4:3 in the middle; the backdrops of the menus, the map and the
   save screens reach the sides, as does the dimmed panel behind a message. Turn it off in the menu (Display) for
   the original 4:3 picture.
 - **HUD at the Screen Edges** - In widescreen the health bar, its numbers, the icon at the bottom left and the
