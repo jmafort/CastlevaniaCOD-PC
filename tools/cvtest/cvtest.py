@@ -425,7 +425,7 @@ else:
     # Linux: a virtual display for the run, its windows by xdotool, their pictures by ImageMagick's import
     XVFB = None
 
-    def display():
+    def display(ultrawide=False):
         """the run's own X display, started once on the first number from 90 no X server has, stopped with this
         process"""
         global XVFB
@@ -433,7 +433,9 @@ else:
             import atexit
             n = next(i for i in range(90, 200) if not Path(f"/tmp/.X11-unix/X{i}").exists()
                      and not Path(f"/tmp/.X{i}-lock").exists())
-            XVFB = subprocess.Popen(["Xvfb", f":{n}", "-screen", "0", "1920x1080x24", "-nolisten", "tcp"],
+            # X11 only captures the area on the virtual desktop. Leave room for the 3200-wide test window.
+            size = "3840x1440x24" if ultrawide else "1920x1080x24"
+            XVFB = subprocess.Popen(["Xvfb", f":{n}", "-screen", "0", size, "-nolisten", "tcp"],
                                     stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
             atexit.register(XVFB.terminate)
             os.environ["DISPLAY"] = f":{n}"
@@ -1289,7 +1291,7 @@ class Game:
             env.update(wayland())
         elif LINUX:
             # on the run's own X display, never the desktop's (WSLg's Wayland, a session's)
-            env["DISPLAY"] = display()
+            env["DISPLAY"] = display(scenario.get("ultrawide_display", False))
             env["SDL_VIDEO_DRIVER"] = "x11"
             env.pop("WAYLAND_DISPLAY", None)
         env.pop("CV_PAD_SCRIPT", None)
@@ -2622,6 +2624,8 @@ def run_session(path, build, keep, results_file=None):
     if parts and not parts[0]["own"] and parts[0]["set"]:
         raise SystemExit(f"session {sname}: {parts[0]['name']} plays from the game's start: its settings with --set alone")
     base["settings"], base["env"] = start, env
+    if any(p.get("ultrawide_display") for p in parts):
+        base["ultrawide_display"] = True
     # a part's telemetry (the state every n frames, kept as a record: no expect reads it) is the session game's, at the
     # smallest interval a part asks for
     every = [p["telemetry"] for p in parts if p.get("telemetry")] + ([base["telemetry"]] if base.get("telemetry") else [])

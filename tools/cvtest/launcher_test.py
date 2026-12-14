@@ -516,6 +516,8 @@ def main():
     checks = [("display", "mode.1", "display_mode", "borderless"), ("display", "mode.2", "display_mode", "windowed"),
               ("graphics", "scale.0", "render_percent", 50), ("graphics", "aniso.3", "anisotropic_filtering", 8),
               ("display", "wide.0", "widescreen", False), ("display", "wide.2", "widescreen_aspect", 1610),
+              ("display", "wide.3", "widescreen_aspect", 219), ("display", "wide.4", "widescreen_aspect", 329),
+              ("display", "wide.5", "widescreen_aspect", 1),
               ("game", "fps", "fps_counter", True), ("game", "evo.3", "evo_crystals", 8),
               ("game", "devil_chart_progress", "devil_chart_progress", True),
               ("game", "skeleton_no_exp", "skeleton_no_exp", True),

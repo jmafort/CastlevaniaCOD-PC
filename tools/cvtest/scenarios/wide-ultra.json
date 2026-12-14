@@ -1,5 +1,6 @@
 {
   "name": "wide-ultra",
+  "ultrawide_display": true,
   "after": "newgame.json",
   "note": "Ultrawide widescreen (widescreen_aspect 219, 329 and 1, Auto: the SDK's app::WideAspect): at 2560x1080 (21:9 as 64:27) the courtyard's 3D fills the window, no bars, the HUD's shift k - 1 of the squeeze k = (4/3) / aspect (21:9: -0.4375); 32:9 there puts bars above and below (the top one measured right of the corner where a monitoring overlay such as RivaTuner's draws) (a 32:9 frame in a 21:9 window, shift -0.625); Auto takes the window's own shape (no bars, as 21:9); 16:9 puts bars at the sides; at 3200x900 (32:9) 32:9 fills it; the pause menu's columns move out of the 4:3 middle at 21:9 and at 32:9 (left of it, under the title bar, Hector's stats: each column moves up to 70% of the extra width, so on an ultrawide screen the left one stops short of the edge, past 10% of the width, the backdrop black there as at 16:9).",
   "steps": [
@@ -19,7 +20,7 @@
         "screen.luma.left > 4",
         "screen.luma.right > 4",
         "wide.hud.ago < 3",
-        "abs(wide.hud.move + 0.4375) < 0.004"
+        "abs(wide.hud.move - (1 if wide.hud.x[0] > 320 else -1) * 0.4375) < 0.004"
       ],
       "stop_on_fail": false
     },
@@ -38,7 +39,7 @@
         "screen.luma.left > 4",
         "screen.luma.right > 4",
         "wide.hud.ago < 3",
-        "abs(wide.hud.move + 0.625) < 0.004"
+        "abs(wide.hud.move - (1 if wide.hud.x[0] > 320 else -1) * 0.625) < 0.004"
       ],
       "stop_on_fail": false
     },
@@ -57,7 +58,7 @@
         "screen.luma.left > 4",
         "screen.luma.right > 4",
         "wide.hud.ago < 3",
-        "abs(wide.hud.move + 0.4375) < 0.004"
+        "abs(wide.hud.move - (1 if wide.hud.x[0] > 320 else -1) * 0.4375) < 0.004"
       ],
       "stop_on_fail": false
     },
@@ -72,7 +73,7 @@
         "screen.luma.left < 1",
         "screen.luma.right < 1",
         "wide.hud.ago < 3",
-        "abs(wide.hud.move + 1/4) < 0.004"
+        "abs(wide.hud.move - (1 if wide.hud.x[0] > 320 else -1) * 1/4) < 0.004"
       ],
       "stop_on_fail": false
     },
@@ -112,7 +113,7 @@
         "screen.luma.left > 4",
         "screen.luma.right > 4",
         "wide.hud.ago < 3",
-        "abs(wide.hud.move + 0.625) < 0.004"
+        "abs(wide.hud.move - (1 if wide.hud.x[0] > 320 else -1) * 0.625) < 0.004"
       ],
       "stop_on_fail": false
     },
@@ -134,6 +135,21 @@
       "press": "0:b,1500:wait",
       "expect": [
         "not menu"
+      ]
+    },
+    {
+      "note": "Auto after resizing to half of 3440x1440. This differs from the 64:27 preset. The sampled HUD draw may be the left bar or a right icon, so its source x determines the direction.",
+      "press": "0:set=widescreen_aspect=1,0:set=width=1720,0:set=height=720,0f:wait:60f",
+      "shot": "ultra-auto-resize",
+      "luma": {
+        "left": [0.0, 0.2, 0.003, 0.8],
+        "right": [0.997, 0.2, 1.0, 0.8]
+      },
+      "expect": [
+        "window.w == 1720 and window.h == 720",
+        "screen.luma.left > 4 and screen.luma.right > 4",
+        "wide.hud.ago < 3",
+        "abs(wide.hud.move - (1 if wide.hud.x[0] > 320 else -1) * 19/43) < 0.002"
       ]
     }
   ]

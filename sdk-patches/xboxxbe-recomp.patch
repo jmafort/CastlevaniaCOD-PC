@@ -1221,7 +1221,7 @@ index e36f7ac..3641a64 100644
  }
 +#endif
 diff --git a/runtime/app/settings.cpp b/runtime/app/settings.cpp
-index 075b3b7..a5017a9 100644
+index 075b3b7..fb16017 100644
 --- a/runtime/app/settings.cpp
 +++ b/runtime/app/settings.cpp
 @@ -6,6 +6,9 @@
@@ -1415,38 +1415,51 @@ index 075b3b7..a5017a9 100644
  
  Mode Output() {
      const Settings& s = Get();
-@@ -127,7 +231,29 @@ bool Widescreen() {
-         Mode m = Output();
-         wide = m.width * 2 >= m.height * 3;  // 3:2 or wider
-     }
--    return wide;
-+    return wide && s.widescreen;
+@@ -117,17 +221,35 @@ Mode Output() {
+     return Desktop();
+ }
+ 
++// RenderScale refreshes CachedOutput each frame, including when the window changes monitors.
++// The HUD and projection need the same dimensions per draw, without another display query or lock.
++Mode CachedOutput();
++static std::atomic<Mode> g_desktopMode{Mode{}};
++static Mode WideOutput() {
++    const Settings& s = Get();
++    if (s.width && s.height) return {s.width, s.height};
++    Mode desktop = g_desktopMode.load(std::memory_order_relaxed);
++    return desktop.height ? desktop : CachedOutput();
++}
++
+ bool Widescreen() {
+-    // asked per frame and per HUD quad: the desktop mode lookup only runs when the resolution setting changes
+-    static std::atomic<uint64_t> key{~0ull};
+-    static std::atomic<bool> wide{true};
++    if (!Get().widescreen) return false;
++    Mode m = WideOutput();
++    return m.width * 2 >= m.height * 3;  // 3:2 or wider
 +}
 +
 +float WideAspect() {
-+    const Settings& s = Get();
+     const Settings& s = Get();
+-    uint64_t k = uint64_t(s.width) << 32 | s.height;
+-    if (key.exchange(k) != k) {
+-        Mode m = Output();
+-        wide = m.width * 2 >= m.height * 3;  // 3:2 or wider
 +    switch (s.widescreen_aspect) {
 +        case 1610: return 16.0f / 10.0f;
 +        case 219: return 64.0f / 27.0f;
 +        case 329: return 32.0f / 9.0f;
 +        case kWideAuto: break;
 +        default: return 16.0f / 9.0f;
-+    }
-+    // Auto: asked per draw (the squeeze, the HUD's quads), so the output's shape is looked up only when the resolution
-+    // setting changes, as Widescreen() does
-+    static std::atomic<uint64_t> key{~0ull};
-+    static std::atomic<float> aspect{16.0f / 9.0f};
-+    uint64_t k = uint64_t(s.width) << 32 | s.height;
-+    if (key.exchange(k) != k) {
-+        Mode m = Output();
-+        float a = m.height ? float(m.width) / float(m.height) : 16.0f / 9.0f;
-+        aspect = std::clamp(a, 3.0f / 2.0f, 32.0f / 9.0f);
-+    }
-+    return aspect;
+     }
+-    return wide;
++    Mode m = WideOutput();
++    float a = m.height ? float(m.width) / float(m.height) : 16.0f / 9.0f;
++    return std::clamp(a, 3.0f / 2.0f, 32.0f / 9.0f);
  }
  
  // Output for every frame: the desktop mode lookup reads the registry, so it runs again only when the resolution
-@@ -136,14 +262,22 @@ Mode CachedOutput() {
+@@ -136,22 +258,73 @@ Mode CachedOutput() {
      struct Key {
          uint32_t width;
          uint32_t height;
@@ -1469,7 +1482,9 @@ index 075b3b7..a5017a9 100644
      std::lock_guard<std::mutex> guard(lock);
      if (!(now == key) || !mode.height) {
          key = now;
-@@ -152,6 +286,48 @@ Mode CachedOutput() {
+         mode = Output();
++        g_desktopMode.store(now.width && now.height ? Mode{} : mode, std::memory_order_relaxed);
+     }
      return mode;
  }
  
