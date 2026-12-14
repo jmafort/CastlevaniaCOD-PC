@@ -3023,7 +3023,7 @@ index c82ae36..6687f9b 100644
  
  }  // namespace gpu
 diff --git a/runtime/gpu/d3d12.cpp b/runtime/gpu/d3d12.cpp
-index fe65837..40d403d 100644
+index fe65837..c196218 100644
 --- a/runtime/gpu/d3d12.cpp
 +++ b/runtime/gpu/d3d12.cpp
 @@ -15,25 +15,43 @@
@@ -7244,7 +7244,7 @@ index fe65837..40d403d 100644
      std::filesystem::create_directories(cap_dir_, ec);
      cap_ = _wfopen((cap_dir_ / "frame.txt").c_str(), L"w");
      cap_i_ = cap_rt_ = 0;
-@@ -3223,176 +6191,3795 @@ void D3D12Backend::UploadGammaRamp() {
+@@ -3223,176 +6191,3804 @@ void D3D12Backend::UploadGammaRamp() {
      cl_->CopyTextureRegion(&dl, 0, 0, 0, &sl, nullptr);
  }
  
@@ -10308,6 +10308,15 @@ index fe65837..40d403d 100644
 +        binds_ = {};
 +        Transition(ui_snap_.Get(), ui_snap_state_, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
 +        float uv[4] = {0, 0, 1, 1};
++        if (fg_->Kind() == framegen::kFsr) {
++            uv[0] = view.hudless_uv[0];
++            uv[1] = view.hudless_uv[1];
++            if (trace && (uv[0] || uv[1])) {
++                static bool reported = false;
++                if (!reported) LOGR("framegen: FSR 3 HUD alignment %.7f %.7f", uv[0], uv[1]);
++                reported = true;
++            }
++        }
 +        hdr_before_ = ui_snap_.Get();
 +        Blit(ui_snap_.Get(), t->fmt, uv, {.gamma = gamma_, .rtv = bbf, .hdr = hdr_ ? 1u : 0u});
 +        hdr_before_ = nullptr;
@@ -10761,7 +10770,7 @@ index fe65837..40d403d 100644
 +            s.kind = fg_->Kind();
 +            s.active = fg_->Active();
 +            s.hdr10 = hdr10_ && hdr_;
-+            s.shown_fps = shown && fps_shown_from_ ? double(shown - fps_shown_from_) / el : 0;
++            s.shown_fps = fps_shown_from_ && shown >= fps_shown_from_ ? double(shown - fps_shown_from_) / el : 0;
 +            s.game_fps = fps_;
 +            fps_shown_from_ = shown;
 +            app::SetFrameGen(s);
@@ -11174,7 +11183,7 @@ index fe65837..40d403d 100644
          if (ext_) ext_->Reset(*this);
          bound_rt_ = bound_ds_ = nullptr;
      }
-@@ -3400,6 +9987,7 @@ void D3D12Backend::ApplySettings() {
+@@ -3400,6 +9996,7 @@ void D3D12Backend::ApplySettings() {
  
  // the target resolved, then shrunk with o when it is not guest sized BGRA; res null on failure
  D3D12Backend::CopySource D3D12Backend::PrepareCopySource(Target& t, const ShrinkOptions& o) {
@@ -11182,7 +11191,7 @@ index fe65837..40d403d 100644
      Resolve(t);
      CopySource out{t.res.Get(), nullptr};
      if (t.w != t.gw || t.h != t.gh || t.fmt != kBgra) {
-@@ -3676,6 +10264,7 @@ void D3D12Backend::CapStep(const Surface& rt) {
+@@ -3676,6 +10273,7 @@ void D3D12Backend::CapStep(const Surface& rt) {
  }
  
  void D3D12Backend::Capture(Target& t, const char* tag, float mul) {
@@ -11190,7 +11199,7 @@ index fe65837..40d403d 100644
      if (!cap_) return;
      char name[32];
      snprintf(name, sizeof(name), "%04u_%s_%08X", cap_i_, tag, t.data);
-@@ -3689,6 +10278,19 @@ void D3D12Backend::SetGamma(const uint8_t* ramp) {
+@@ -3689,6 +10287,19 @@ void D3D12Backend::SetGamma(const uint8_t* ramp) {
  
  }  // namespace
  
@@ -11211,7 +11220,7 @@ index fe65837..40d403d 100644
  
  }  // namespace gpu
 diff --git a/runtime/gpu/ext.h b/runtime/gpu/ext.h
-index ce6acda..788b4a8 100644
+index ce6acda..daaa96b 100644
 --- a/runtime/gpu/ext.h
 +++ b/runtime/gpu/ext.h
 @@ -17,6 +17,7 @@
@@ -11230,7 +11239,7 @@ index ce6acda..788b4a8 100644
      std::vector<uint8_t> read;    // what Sync left in guest memory
      Microsoft::WRL::ComPtr<ID3D12Resource> fb;  // copy read by draws that sample the target they render to
      D3D12_RESOURCE_STATES fb_state = D3D12_RESOURCE_STATE_COPY_DEST;
-@@ -60,6 +62,43 @@ public:
+@@ -60,6 +62,44 @@ public:
      virtual uint64_t Presents() const = 0;
  };
  
@@ -11269,12 +11278,13 @@ index ce6acda..788b4a8 100644
 +    float position[3] = {}, up[3] = {0, 1, 0}, right[3] = {1, 0, 0}, forward[3] = {0, 0, 1};
 +    float near_w = 1, far_w = 10000;  // view depth at the depth buffer's 0 and 1
 +    float fov_y = 1.0f;               // radians
++    float hudless_uv[2] = {};         // where to sample the pre-UI image after the title's final pass
 +};
 +
  class Extension {
  public:
      virtual ~Extension() = default;
-@@ -74,19 +113,69 @@ public:
+@@ -74,19 +114,69 @@ public:
      virtual void MakeTarget(const Surface&, bool /*depth*/, uint32_t /*gw*/, uint32_t /*gh*/, float& /*scale*/, DXGI_FORMAT& /*fmt*/) {}
      virtual void BeginDraw(const State&) {}
      virtual void EndDraw() {}
@@ -11347,10 +11357,10 @@ index ce6acda..788b4a8 100644
  inline std::unique_ptr<Extension> g_extension;
 diff --git a/runtime/gpu/framegen.cpp b/runtime/gpu/framegen.cpp
 new file mode 100644
-index 0000000..8d2ec25
+index 0000000..54f6b00
 --- /dev/null
 +++ b/runtime/gpu/framegen.cpp
-@@ -0,0 +1,1260 @@
+@@ -0,0 +1,1259 @@
 +// Frame generation by AMD FSR 3 or NVIDIA DLSS, and anti-aliasing and upscaling by AMD FSR or NVIDIA DLSS (framegen.h). Each vendor's library is loaded at run time from beside
 +// the executable, never linked: without the files the game runs as it did.
 +#include "gpu/framegen.h"
@@ -11546,15 +11556,12 @@ index 0000000..8d2ec25
 +                self->hdr_ ? FFX_API_BACKBUFFER_TRANSFER_FUNCTION_SCRGB : FFX_API_BACKBUFFER_TRANSFER_FUNCTION_SRGB;
 +            p->minMaxLuminance[0] = 0.0f;
 +            p->minMaxLuminance[1] = self->peak_;
-+            ffxReturnCode_t r = self->dispatch_(&self->fg_ctx_, &p->header);
-+            // each generated frame is presented before the game's it was made for
-+            if (r == FFX_API_RETURN_OK) self->generated_.fetch_add(p->numGeneratedFrames);
-+            return r;
++            return self->dispatch_(&self->fg_ctx_, &p->header);
 +        };
 +        cfg.frameGenerationCallbackUserContext = this;
 +        cfg.frameGenerationEnabled = on;
 +        cfg.allowAsyncWorkloads = false;
-+        cfg.HUDLessColor = in.hudless ? ffxApiGetResourceDX12(in.hudless, FFX_API_RESOURCE_STATE_PIXEL_COMPUTE_READ)
++        cfg.HUDLessColor = in.hudless ? ffxApiGetResourceDX12(in.hudless, FFX_API_RESOURCE_STATE_PIXEL_READ)
 +                                      : FfxApiResource{};
 +        cfg.generationRect = {in.rect.left, in.rect.top, int32_t(rw), int32_t(rh)};
 +        cfg.frameID = frame_;
@@ -11593,8 +11600,12 @@ index 0000000..8d2ec25
 +
 +    bool Active() const override { return active_; }
 +
-+    void PresentEnd() override { presents_++; }
-+    uint64_t Shown() const override { return presents_ + generated_.load(); }
++    uint64_t Shown() const override {
++        // The interpolation swap chain forwards the real present count, including its intermediate
++        // frames. A successful generation callback alone doesn't mean a frame was presented.
++        UINT count = 0;
++        return swap_ && SUCCEEDED(swap_->GetLastPresentCount(&count)) ? count : 0;
++    }
 +
 +    void Shutdown() override {
 +        DestroyContext();
@@ -11656,8 +11667,6 @@ index 0000000..8d2ec25
 +    bool hdr_ = false, active_ = false;
 +    float peak_ = 1000;
 +    uint64_t frame_ = 1;
-+    uint64_t presents_ = 0;                  // the game's frames, presented
-+    std::atomic<uint64_t> generated_{0};  // the generated ones, counted on the swap chain's thread
 +};
 +
 +// a 4x4 inverse by cofactors; the identity when singular

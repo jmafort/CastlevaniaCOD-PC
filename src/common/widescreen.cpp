@@ -21,11 +21,9 @@
 // wrapped (the program makes its coordinates, so the renderer cannot tell they stay in it) its far side showed at
 // each edge, the "Tip" heading again at the right.
 //
-// HUD at the edges (hud_edges): the HUD's draws, from the first of the frame that takes one of its textures (kHudSheet:
-// the sheet of the health bar's frame, digits and icons, one per language; kHud: the bar's fill, the icon at the
-// bottom left) to the frame pass, go
-// to the screen's left or right edge, rather than the 4:3 middle's: as on a 4:3 screen, the same way from the screen's
-// corner. They go by the piece of the HUD they are part of, the draws that touch one another (the health bar's frame,
+// HUD at the edges (hud_edges). The health bar, its fill and the Devil icon mark the start of the HUD.
+// Until the frame pass, group related draws and move them to the screen corners. Keep the same distance
+// from each edge as on a 4:3 screen. A piece is formed by draws that touch one another (the health bar's frame,
 // its fill, its digits that reach past the middle of the frame; a message's box at the bottom right and its text),
 // taken from the frame before: a piece at least twice as far from one side of the frame as from the other goes to
 // that side's screen edge, one about the middle stays, and so does one with none of the HUD's textures. Before the
@@ -91,6 +89,7 @@
 uint64_t TexturePackReplace(const gpu::TextureDesc& d, const uint8_t* guest, const uint32_t* palette);  // texpack.cpp
 extern bool g_hud_edges;  // menu.cpp
 bool PauseMenuUp();       // telemetry.cpp
+bool SlotListUp(bool was_up);
 bool Observed();          // keyboard.cpp: a test drives this game, or its state is recorded (CV_TELEMETRY)
 bool ViewBackdrop(float game[2], float drawn[2], float& far_z, uint32_t& room);  // game/view.cpp
 float ViewWider();  // game/view.cpp: how much wider than the game's the view is drawn (the tan of its half angle's ratio)
@@ -145,6 +144,7 @@ struct Seen2D {
 std::mutex g_seen_m;
 Seen2D g_marker, g_hud, g_bar;
 uint64_t g_frame = 0;
+unsigned g_hud_members = 0;  // previous frame's draws considered for HUD edge placement
 // the sky's draws of the frame before (Backdrop, with CV_BACKDROPS=1): given back the room's own fog, and not drawn,
 // wholly past its far plane
 uint32_t g_sky_fogged = 0, g_sky_held = 0;
@@ -210,13 +210,14 @@ constexpr float kSubTop = 300, kSubBottom = 418, kSubSlack = 12, kSubMargin = 22
 constexpr int kFrameTexCoord = 2;  // the frame pass's texture coordinates, in texels
 constexpr int kTexCoord = 2;       // a 2D draw's, as the game's programs take them
 // the HUD's textures by their Name (CV_WIDE_TRACE shows them): the health bar's fill, the icon at the bottom left
-constexpr uint64_t kHud[] = {0x9d83fce80f5f78f6ull, 0x8d0b7015b1ee08baull};
+constexpr uint64_t kHealthFill = 0x9d83fce80f5f78f6ull;
+constexpr uint64_t kDevilFill = 0x8d0b7015b1ee08baull;
 // and its sheet (the health bar's frame, digits and icons, the Innocent Devil's panel), one per language since its
 // labels are in the picture: English (the USA release, the European in English), then the European release's German,
 // French, Spanish and Italian. Through 1.10.2 only the English one was known, so in another language the devil's
 // panel at the bottom left went back to the 4:3 middle once the health bar had faded (issue 15). The last is the
 // Brazilian Portuguese fan translation's (mods\PTBR-PS2, on the USA release: "Jogador" over the health bar), not known
-// through 1.13.0: with it the panel went back so too, and its red frames, of kHud, stayed at the screen's edge
+// through 1.13.0: with it the panel went back so too, and its red frames, of kDevilFill, stayed at the screen's edge
 constexpr uint64_t kHudSheet[] = {0x3ff08a280ddd7171ull, 0x8c4e862ec618c8d1ull, 0x4861efdb951737bfull,
                                   0x54fa81eeabbeac29ull, 0x1a59c855d8a3b444ull, 0x6cb3dadcdad8c432ull};
 bool HudSheet(uint64_t name) { return std::find(std::begin(kHudSheet), std::end(kHudSheet), name) != std::end(kHudSheet); }
@@ -555,10 +556,14 @@ public:
             picture_ = false;
             hud_ = false;
             ui_ = false;
+            frame_pass_ = false;
             menu_ = PauseMenuUp();
             screen_ = menu_ || CameraSpecial();
             modal_ = ModalUp();
-            card_free_ = g_hud_edges && !menu_ && !modal_;
+            // The slot highlight uses the Devil panel's scrolling texture. Its rows are separate draws,
+            // so letting them join the previous HUD's corner groups can split a single row (#6).
+            slots_ = SlotListUp(slots_);
+            card_free_ = g_hud_edges && !menu_ && !modal_ && !slots_;
             trace_now_ = g_wide_trace_frame.exchange(false) || (kTrace && frame_ % kTrace == 0) ||
                          frame_ <= odd_trace_until_;
             if (trace_now_) LOGR("wide %llu: the frame's draws (menu %d, modal %d, scene %08x)", (unsigned long long)frame_,
@@ -572,11 +577,12 @@ public:
             card_before_ = card_now_;
             card_before_seen_ = card_now_seen_;
             card_now_seen_ = false;
-            hud_free_ = g_hud_edges && !menu_ && !(SceneWord() & 0x20000);
+            hud_free_ = g_hud_edges && !menu_ && !slots_ && !(SceneWord() & 0x20000);
             HudPieces();
             {
                 std::lock_guard lock(g_seen_m);
                 if (hud_seen_.frame) g_hud = hud_seen_;
+                g_hud_members = unsigned(members_.size());
                 g_frame = frame_;
                 g_sky_fogged = sky_fogged_;
                 g_sky_held = sky_held_;
@@ -885,7 +891,8 @@ public:
         bool card_fx = (card_now_seen_ || card_before_seen_) && !d_.target && d_.name &&
                        std::find(std::begin(kCardFx), std::end(kCardFx), d_.name) != std::end(kCardFx);
         if (squeeze && hud_free_ && !d_.world && !d_.whole && !d_.target && !card_fx && !edges && !d_.at_point) {
-            bool named = HudSheet(d_.name) || std::find(std::begin(kHud), std::end(kHud), d_.name) != std::end(kHud);
+            // The scrolling fill on the HUD is a single quad. Menus reuse it for multi-part cursors.
+            bool named = HudSheet(d_.name) || d_.name == kHealthFill || (d_.name == kDevilFill && d_.count == 4);
             hud_ |= named;
             bool inside = !d_.x.Empty() && !d_.y.Empty() && d_.x.lo >= -2 && d_.x.hi <= d_.gw + 2;
             if (hud_ && inside && BossBar(named)) {
@@ -928,7 +935,7 @@ public:
         // the pause menu's columns toward the sides; its backdrop's edge pieces, which the backdrop's other large
         // pieces join, stay
         MenuMove menu;
-        if (squeeze && menu_ && g_menu_spread && !d_.world && !d_.whole && !d_.target && shift == 0) {
+        if (squeeze && menu_ && !slots_ && g_menu_spread && !d_.world && !d_.whole && !d_.target && shift == 0) {
             bool inside = !d_.x.Empty() && !d_.y.Empty() && d_.x.lo >= -48 && d_.x.hi <= d_.gw + 48;
             Rect r{d_.x.lo, d_.x.hi, d_.y.lo, d_.y.hi, false, 0};
             if (edges && inside) menu_back_.push_back(r);
@@ -969,6 +976,7 @@ public:
                         d_.x.hi > d_.gw + 8 && d_.x.hi <= d_.gw + 64 && d_.y.hi - d_.y.lo <= 40 &&
                         d_.x.hi - d_.x.lo >= 100;
         bool pass = placed && d_.frame && !sides && !edges && !menu.strip && !fill && !off_edge;
+        frame_pass_ |= pass;
         ext[2] = sides ? 2.0f : edges ? 1.0f : menu.strip ? 3.0f : fill ? 4.0f : off_edge ? 5.0f : pass ? 6.0f : 0.0f;
         ext[3] = sides ? (d_.u.lo + d_.u.hi) * 0.5f : menu.strip ? menu.right : placed ? across * d_.move[0] : shift;
         ext[4] = placed ? d_.move[1] : 0.0f;
@@ -1262,6 +1270,12 @@ public:
             if (fy != 0) v.fov_y = 2 * std::atan(gh * 0.5f / std::fabs(c.s[1] * fy));
         } else {
             for (int i = 0; i < 16; i++) v.view_to_clip[i] = i % 5 == 0 ? 1.0f : 0.0f;
+        }
+        // Placement moves the final picture up and left one guest pixel. Sample the same point in
+        // the earlier picture so FSR's UI comparison only sees the actual interface (#7).
+        if (frame_pass_ && gw > 0 && gh > 0) {
+            v.hudless_uv[0] = 1.0f / gw;
+            v.hudless_uv[1] = 1.0f / gh;
         }
         v.valid = true;
         v.cut = false;
@@ -2002,6 +2016,8 @@ private:
     bool modal_ = false;     // a window is up over the world this frame (ModalUp)
     bool clamp_ = false;     // the draw at hand reads its texture clamped (Clamp)
     bool card_free_ = false;  // an area's name card may
+    bool frame_pass_ = false; // the final copy with the one-pixel offset was drawn this frame
+    bool slots_ = false;      // a save or load list, including the confirmation over it
     bool menu_ = false;       // the pause menu is up this frame
     bool screen_ = false;     // a screen of its own: the pause menu, the map screen, the title (CameraSpecial)
     std::vector<MenuRect> menu_rects_, menu_before_;  // the pause menu's draws, this frame's and the frame before's
@@ -2088,10 +2104,10 @@ std::string WideJson() {
     if (g_frame) {
         char b[512];
         std::snprintf(b, sizeof(b),
-                      "%s\"sky\":{\"fogged\":%u,\"held\":%u,\"cards\":%u,\"arrows\":%u,\"lid\":%u,\"lid_across\":%.4f},"
+                      "%s\"hud_members\":%u,\"sky\":{\"fogged\":%u,\"held\":%u,\"cards\":%u,\"arrows\":%u,\"lid\":%u,\"lid_across\":%.4f},"
                       "\"apart\":{\"wide\":%u,\"squeezed\":%u},\"subs\":{\"draws\":%u,\"drop\":%.2f},"
                       "\"fade\":{\"draws\":%u},\"drawn\":{\"frame\":%llu,\"heading\":%.4f,\"input_view\":%llu,\"input_heading\":%.4f}",
-                      out.empty() ? "" : ",", g_sky_fogged, g_sky_held, g_sky_cards, g_sky_arrows, g_sky_lid,
+                      out.empty() ? "" : ",", g_hud_members, g_sky_fogged, g_sky_held, g_sky_cards, g_sky_arrows, g_sky_lid,
                       g_sky_lid_across, g_apart_wide, g_apart_squeezed, g_subs, g_subs_drop, g_fade_draws,
                       (unsigned long long)g_drawn_frame, g_drawn_heading, (unsigned long long)g_input_draw, g_input_angle);
         out += b;

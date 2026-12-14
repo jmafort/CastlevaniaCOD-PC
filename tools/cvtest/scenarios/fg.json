@@ -2,6 +2,7 @@
   "name": "fg",
   "after": "newgame.json",
   "vendor": true,
+  "env": {"XBE_FG_TRACE": "1"},
   "needs": [
     "env:CV_VENDOR_DIR"
   ],
@@ -17,7 +18,8 @@
   "steps": [
     {
       "press": "0f:wait:120f",
-      "shot": "fsr3-stand"
+      "shot": "fsr3-stand",
+      "expect": ["fg.kind == 1", "fg.active"]
     },
     {
       "press": "0f:rs=0.7/0:90f",
@@ -26,7 +28,8 @@
         "fg.kind == 1",
         "fg.active",
         "fg.game_fps > 50",
-        "fg.shown_fps > fg.game_fps * 1.5",
+        "fg.game_fps * 1.5 < fg.shown_fps < fg.game_fps * 2.5",
+        "found(runlog, 'framegen: FSR 3 HUD alignment 0.0015625 0.0020833')",
         "not found(runlog, 'is not signed')",
         "found(runlog, r'framegen: the screen at \\d+ Hz')"
       ]

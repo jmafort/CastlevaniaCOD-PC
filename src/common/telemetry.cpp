@@ -450,6 +450,12 @@ constexpr Named kMessages[] = {
 };
 }  // namespace ui_state
 
+// The save and load pages use the same layout. Their confirmation keeps the list underneath.
+bool SlotListUp(bool was_up) {
+    uint32_t kind = 0;
+    return Read(ui_state::kKind, kind) && (kind == 4 || (was_up && kind == 5));
+}
+
 static std::string UiJson() {
     using namespace ui_state;
     uint32_t kind = 0, box = 0, yes_no = 0, msg = 0, cursor = 0, live = 0;

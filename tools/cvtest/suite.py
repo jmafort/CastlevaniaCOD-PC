@@ -247,7 +247,8 @@ AREAS_BY_SCENARIO = {
     "newgame": ("boot", "movies", "audio"), "newgame-timed": ("boot", "movies", "audio"), "warp": ("boot",),
     "rooms": ("boot", "view"),
     "bot": ("combat",), "route": ("boot", "combat"), "first-save": ("saves", "combat"),
-    "keep-save": ("saves",), "load-save": ("saves",), "trevor": ("names-codes", "combat"),
+    "keep-save": ("saves",), "load-save": ("saves",), "slot-layout": ("saves", "hud", "widescreen"),
+    "trevor": ("names-codes", "combat"),
     "crazy": ("names-codes", "combat"), "moai": ("saves", "settings-file"), "buttons": ("buttons", "input-pad"),
     "buttons-live": ("buttons", "settings-menu"), "button-pictures": ("buttons", "texpack"), "pause-arrows": ("buttons", "texpack"),
     "filters": ("texpack", "view"), "widescreen": ("widescreen", "hud", "map", "text-pc"),
@@ -433,7 +434,7 @@ RELEASE_ROWS = (
     "texpack", "fps", "stick", "widescreen", "shadow", "warp", "rooms", "speed", "menu",  # SESSIONS usa
     "widescreen-eu", "rooms-eu",  # SESSIONS eu
     "wide-1610", "wide-ultra", "lockon",  # SESSIONS wide, without the Executioner's widescreen
-    "save-usa", "load-save-eu", "translation", "lockon-ptbr", "lockon-eu-es", "pause-bars", "status-names-es",
+    "save-usa", "load-save-eu", "slot-layout", "translation", "lockon-ptbr", "lockon-eu-es", "pause-bars", "status-names-es",
     "subtitles", "dullahan-eu",
     "title-combo",  # 1.15: Back + Start back to the title in the same game, then Continue and Load (the core case)
     "quit-pad",  # issue 39: the menu's Quit game by controller, the game ended by itself with code 0 (about a minute)
@@ -706,6 +707,9 @@ def tests():
         # a save made by one release loads in the other, both ways
         scenario("keep-save", test="save-usa"),
         scenario("load-save", *eu, test="load-save-eu"),
+        scenario("slot-layout"),
+        scenario("slot-layout", *eu, "--set", "game_language=5", "--set", "widescreen_aspect=219",
+                 "--set", "width=1290", "--set", "height=540", test="slot-layout-eu", needs=["eu"]),
         scenario("keep-save", *eu, test="save-eu"),
         scenario("load-save", test="load-save-usa"),
         scenario("trevor"),

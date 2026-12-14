@@ -1,0 +1,27 @@
+{
+  "name": "slot-layout",
+  "after": "title-continue.json",
+  "save": "first-save",
+  "settings": {"width": 1280, "height": 720, "hud_edges": true, "widescreen": true, "texture_pack": true},
+  "note": "Issue 6. Load the first save and use the same save point. The highlight shares a texture with the in-game HUD. The slot rows must never join the edge-moving groups, even as the selection crosses rows four and five. Measure the brown strips across the reported gaps.",
+  "steps": [
+    {"until": "player.active and not loading and not modal and not cutscene and not menu", "timeout": 70,
+     "poll": "10f:wait", "stable": 2, "expect": ["map == 5 and room == 27", "shots['slots'].state.wide.hud_members == 0"], "stop_on_fail": false},
+    {"press": "0f:wait:60f", "expect": ["wide.hud_members > 0"]},
+    {"press": "0:walk=-1995/-1522/80:5000"},
+    {"press": "0:walk=-1994/-2366/60:5000"},
+    {"press": "0f:b:8f,0f:wait:60f"},
+    {"press": "0:walk=-2000/-2570/60:3000"},
+    {"until": "ui.kind == 5 and modal", "timeout": 10, "poll": "10f:wait", "stable": 3, "shot": "save-choice"},
+    {"press": "0f:a:5f"},
+    {"until": "ui.screen == 'save_slots'", "timeout": 20, "poll": "10f:wait", "stable": 3},
+    {"press": "0f:wait:45f", "shot": "list", "stop_on_fail": false,
+     "find": {"four": {"box": [0.315, 0.57, 0.42, 0.615], "lead": ["r", 14]},
+              "five": {"box": [0.315, 0.677, 0.42, 0.722], "lead": ["r", 14]}},
+     "expect": ["ui.kind == 4", "wide.hud_members == 0",
+                "screen.find.four and screen.find.four.n > window.w * window.h * 0.003",
+                "screen.find.five and screen.find.five.n > window.w * window.h * 0.003"]},
+    {"press": "0f:down:4f,15f:down:4f,30f:down:4f,45f:down:4f,90f:wait:10f", "shot": "moved",
+     "expect": ["ui.kind == 4", "wide.hud_members == 0"]}
+  ]
+}
