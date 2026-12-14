@@ -261,21 +261,8 @@ struct Lens {
 
 enum class FloorContact { Flat, Ramp, PreviousRamp };
 
-bool ClearFloor(Segment& seg, const Vec& from, Vec& goal, const Vec& point, const Vec& plane, Lens& lens, const Vec& target,
-                float wanted, float heading, float feet_y, FloorContact contact) {
-    float scale = Length(plane);
-    float plane_at_eye = point.y - plane.x * (goal.x - point.x) - plane.z * (goal.z - point.z);
-    float clearance = std::max(lens.eye_radius * scale, Dot(lens.near_center, plane) +
-        std::fabs(Dot(lens.right, plane)) + std::fabs(Dot(lens.up, plane)) + 6.f * scale);
-    float highest_y = plane_at_eye - clearance - 2.f * scale;
-    if (goal.y <= highest_y) return false;
-    if (contact == FloorContact::Flat) {
-        goal.y = highest_y;
-        return false;
-    }
-    // The ramp's plane extends past its edges. Its predicted lift is only an
-    // upper bound: test the real floor along the complete lens and sight lines.
-    if (lens.Clear(seg, from, goal, kFloor)) return false;
+bool LiftLens(Segment& seg, const Vec& from, Vec& goal, Lens& lens, const Vec& target, float wanted, float heading,
+              float feet_y, float highest_y, bool keep_distance) {
     if (wanted <= kLookAhead) return false;
     Vec desired = goal - target;
     float tan_half_fov = Length(lens.up) / Length(lens.near_center);
@@ -285,7 +272,7 @@ bool ClearFloor(Segment& seg, const Vec& from, Vec& goal, const Vec& point, cons
         Vec radius{std::sin(heading) * reach, dy, std::cos(heading) * reach};
         // Once Hector is on the landing the stairs can still support the eye.
         // Keep the spring radius as he turns out over their open side.
-        if (contact == FloorContact::PreviousRamp) return target + radius;
+        if (keep_distance) return target + radius;
         Vec back = radius * (1.f / wanted);
         // The closest point to the requested eye on this floor-clear direction.
         // A grazing contact costs almost no length. Lowering the requested eye
@@ -302,9 +289,21 @@ bool ClearFloor(Segment& seg, const Vec& from, Vec& goal, const Vec& point, cons
         radius.y -= std::clamp(below, 0.f, std::max(0.f, desired.y - radius.y));
         return lens.Facing(radius * (1.f / Length(radius)));
     };
-    Vec clear = candidate(highest_y);
-    if (!aimed(clear).Clear(seg, from, clear, kFloor)) return false;
     float blocked = goal.y, safe = highest_y;
+    Vec clear = candidate(safe);
+    // The next stair can be steeper than the face under Hector. If the
+    // estimate just misses, the distance spring used to retract to the lip
+    // and extend into that same miss every few frames. Bracket the actual
+    // clearance before falling back to a shorter boom.
+    // Always try the last allowable angle. A fixed number of lens widths
+    // can fall short by one step as Hector moves or the aspect ratio changes.
+    float limit = target.y - wanted * std::sin(kPi / 4);
+    for (float step = lens.eye_radius; !aimed(clear).Clear(seg, from, clear, kFloor); step *= 2.f) {
+        if (safe <= limit) return false;
+        blocked = safe;
+        safe = std::max(safe - step, limit);
+        clear = candidate(safe);
+    }
     for (int i = 0; i < 7 && blocked - safe > 2.f; ++i) {
         float y = (blocked + safe) * 0.5f;
         Vec trial = candidate(y);
@@ -318,6 +317,25 @@ bool ClearFloor(Segment& seg, const Vec& from, Vec& goal, const Vec& point, cons
     goal = clear;
     lens = aimed(goal);
     return Length(goal - target) + 2.f < wanted;
+}
+
+bool ClearFloor(Segment& seg, const Vec& from, Vec& goal, const Vec& point, const Vec& plane, Lens& lens, const Vec& target,
+                float wanted, float heading, float feet_y, FloorContact contact) {
+    float scale = Length(plane);
+    float plane_at_eye = point.y - plane.x * (goal.x - point.x) - plane.z * (goal.z - point.z);
+    float clearance = std::max(lens.eye_radius * scale, Dot(lens.near_center, plane) +
+        std::fabs(Dot(lens.right, plane)) + std::fabs(Dot(lens.up, plane)) + 6.f * scale);
+    float highest_y = plane_at_eye - clearance - 2.f * scale;
+    if (goal.y <= highest_y) return false;
+    if (contact == FloorContact::Flat) {
+        goal.y = highest_y;
+        return false;
+    }
+    // The ramp's plane extends past its edges. Check the actual floor along
+    // the complete lens and sight lines before changing the view.
+    if (lens.Clear(seg, from, goal, kFloor)) return false;
+    return LiftLens(seg, from, goal, lens, target, wanted, heading, feet_y, highest_y,
+                    contact == FloorContact::PreviousRamp);
 }
 
 bool StackReady(const X86Context& ctx, const uint8_t* base) {
@@ -474,6 +492,21 @@ static bool Place(X86Context& ctx, uint8_t* base, uint32_t cam, bool tick) {
         tested = b.tested;
     Vec eye = from + unit * tested;
     bool hit = !lens.Clear(seg, from, eye);
+    // At the foot of stairs a fresh camera may have no previous ramp to
+    // carry. If the lens actually hits floor, try lifting it at the current
+    // radius. Test all wall and ceiling layers again before accepting it.
+    if (hit && ramp && !b.ramp_normal.y && !floor_hit && !lens.Clear(seg, from, eye, kFloor)) {
+        Lens lifted = lens;
+        Vec trial = goal;
+        LiftLens(seg, from, trial, lifted, target, wanted, h, feet.y, goal.y - lens.eye_radius, true);
+        if (trial.y < goal.y && lifted.Clear(seg, from, trial)) {
+            dir = lifted.near_center * (-1.f / near_z);
+            eye = trial;
+            tested = Length(eye - from);
+            hit = false;
+            b.hold = 0;
+        }
+    }
     if (hit) {
         // A low ceiling can admit the standing target but not the higher target
         // retail requests after a retraction. Keep the sight line on Hector:
