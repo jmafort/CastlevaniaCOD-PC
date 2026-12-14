@@ -375,8 +375,7 @@ def setup(release, kind, *, built_code=False):
         def link(disc):
             install.put_game(disc, pkg / "assets")
 
-    if "XBE_MUTE" in os.environ:
-        env["XBE_MUTE"] = os.environ["XBE_MUTE"]
+    cvtest.test_audio(env)
     return root, pkg, env, link
 
 

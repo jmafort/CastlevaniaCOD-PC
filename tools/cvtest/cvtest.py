@@ -1237,6 +1237,14 @@ def exe_name(scenario):
     return "CastlevaniaEU" if scenario.get("release") == "eu" else "Castlevania"
 
 
+def test_audio(env):
+    """Keep automated runs quiet while the game still mixes and measures audio."""
+    if "XBE_MUTE" in os.environ:
+        env["XBE_MUTE"] = os.environ["XBE_MUTE"]
+    elif os.environ.get("CV_TEST_SOUND") != "1":
+        env["XBE_MUTE"] = "1"
+
+
 class Game:
     def __init__(self, build, folder, scenario, installed=False, env=None):
         """installed: folder is a player's install (install.py), played where it is with env as the whole
@@ -1280,6 +1288,7 @@ class Game:
         env = dict(os.environ if env is None else env, CV_PAD_LIVE=str(self.live))
         env["XBE_NO_PADS"] = "1"  # a controller plugged into the PC left out: the run's presses alone
         env["XBE_BACKGROUND"] = "1"  # its windows behind the others, never taking the focus from whoever uses the PC
+        test_audio(env)
         # {repo}: this repository; {fixture}: the run's fixture folder (make_fixture)
         env.update({k: v.replace("{repo}", str(REPO)).replace("{fixture}", str(folder.parent / "fixture"))
                     for k, v in scenario.get("env", {}).items()})

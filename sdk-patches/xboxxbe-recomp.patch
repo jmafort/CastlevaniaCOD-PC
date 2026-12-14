@@ -18119,15 +18119,16 @@ index bec6e36..088429d 100644
              W32(value + 0x58, 0x00400100);            // factory video standard
 diff --git a/runtime/linux/audio.cpp b/runtime/linux/audio.cpp
 new file mode 100644
-index 0000000..1898f36
+index 0000000..da8f249
 --- /dev/null
 +++ b/runtime/linux/audio.cpp
-@@ -0,0 +1,58 @@
+@@ -0,0 +1,64 @@
 +// Linux: mixer output through SDL's audio (PipeWire, PulseAudio or ALSA, whichever the system has)
 +#ifndef _WIN32
 +#include <SDL3/SDL.h>
 +
 +#include <algorithm>
++#include <cstdlib>
 +#include <vector>
 +
 +#include "audio/audio.h"
@@ -18173,6 +18174,11 @@ index 0000000..1898f36
 +    if (!stream) {
 +        LOGE("audio: no output device (%s), no sound", SDL_GetError());
 +        return;
++    }
++    // As on Windows, mute only this output. Feed still renders and measures the mix.
++    if (std::getenv("XBE_MUTE")) {
++        if (SDL_SetAudioStreamGain(stream, 0.0f)) LOGI("audio: muted (XBE_MUTE)");
++        else LOGE("audio: could not mute output (%s)", SDL_GetError());
 +    }
 +    SDL_ResumeAudioStreamDevice(stream);
 +    LOGI("audio: %s through SDL (%s)", SDL_GetAudioDeviceName(SDL_GetAudioStreamDevice(stream)),

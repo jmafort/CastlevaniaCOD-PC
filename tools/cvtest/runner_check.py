@@ -662,6 +662,14 @@ def case_sound(cv, folder):
     import os
     import threading
     import time
+    from unittest.mock import patch
+    for controls, expected in (({}, "1"), ({"CV_TEST_SOUND": "0"}, "1"), ({"CV_TEST_SOUND": "1"}, None),
+                               ({"CV_TEST_SOUND": "1", "XBE_MUTE": "1"}, "1")):
+        env = {}
+        with patch.dict(os.environ, controls, clear=True):
+            cv.test_audio(env)
+            if env.get("XBE_MUTE") != expected or dict(os.environ) != controls:
+                return f"test sound: {controls} gave child {env} and parent {dict(os.environ)}"
     spec = importlib.util.spec_from_file_location("suite_checked3", HERE / "suite.py")
     suite = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(suite)

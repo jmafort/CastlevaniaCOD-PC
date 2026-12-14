@@ -1,5 +1,9 @@
 # Testing
 
+Automated gameplay and launcher tests mute their own output on Windows and Linux. They still open the sound
+device and measure the mix. Set `CV_TEST_SOUND=1` to hear them. An explicit `XBE_MUTE` still takes precedence.
+Normal play and manual `--record` sessions keep their usual sound.
+
 - `python -I tools\cvtest\suite.py` is the regression suite: every feature of the port by its tests, listed in
   [SUITE.md](SUITE.md) with what each checks and what only a person can check, run one
   after another on this platform: the scenarios below on the dev build, then the release packages in `out\release`
