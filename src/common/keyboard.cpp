@@ -470,7 +470,7 @@ void ApplySetting(const std::string& entry) {
     } else if (key == "render_percent") st.render_percent = n;
     else if (key == "anisotropic_filtering") st.aniso = n;
     else if (key == "widescreen") st.widescreen = on;
-    else if (key == "widescreen_aspect") st.widescreen_aspect = n == 1610 ? 1610 : 169;
+    else if (key == "widescreen_aspect") st.widescreen_aspect = app::WideAspectSetting(n);
     else if (key == "boom_weapon_fade") g_test_weapon_fade = on;
     else if (key == "boom_fade") g_test_boom_fade = on;
     else if (key == "test_rumble_mute") {  // tests: a motor muted from now on, in any room (KeyboardRumble)

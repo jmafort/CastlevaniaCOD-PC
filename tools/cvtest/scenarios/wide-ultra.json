@@ -1,0 +1,140 @@
+{
+  "name": "wide-ultra",
+  "after": "newgame.json",
+  "note": "Ultrawide widescreen (widescreen_aspect 219, 329 and 1, Auto: the SDK's app::WideAspect): at 2560x1080 (21:9 as 64:27) the courtyard's 3D fills the window, no bars, the HUD's shift k - 1 of the squeeze k = (4/3) / aspect (21:9: -0.4375); 32:9 there puts bars above and below (the top one measured right of the corner where a monitoring overlay such as RivaTuner's draws) (a 32:9 frame in a 21:9 window, shift -0.625); Auto takes the window's own shape (no bars, as 21:9); 16:9 puts bars at the sides; at 3200x900 (32:9) 32:9 fills it; the pause menu's columns move out of the 4:3 middle at 21:9 and at 32:9 (left of it, under the title bar, Hector's stats: each column moves up to 70% of the extra width, so on an ultrawide screen the left one stops short of the edge, past 10% of the width, the backdrop black there as at 16:9).",
+  "steps": [
+    {
+      "press": "0:set=width=2560,0:set=height=1080,0:set=widescreen_aspect=219,0f:wait:60f",
+      "shot": "ultra-219",
+      "luma": {
+        "top": [0.0, 0.0, 1.0, 0.035],
+        "bottom": [0.0, 0.965, 1.0, 1.0],
+        "left": [0.0, 0.2, 0.02, 0.8],
+        "right": [0.98, 0.2, 1.0, 0.8]
+      },
+      "expect": [
+        "window.w == 2560 and window.h == 1080",
+        "screen.luma.top > 4",
+        "screen.luma.bottom > 4",
+        "screen.luma.left > 4",
+        "screen.luma.right > 4",
+        "wide.hud.ago < 3",
+        "abs(wide.hud.move + 0.4375) < 0.004"
+      ],
+      "stop_on_fail": false
+    },
+    {
+      "press": "0:set=widescreen_aspect=329,0f:wait:30f",
+      "shot": "ultra-329-in-219",
+      "luma": {
+        "top": [0.25, 0.0, 1.0, 0.035],
+        "bottom": [0.0, 0.965, 1.0, 1.0],
+        "left": [0.0, 0.2, 0.02, 0.8],
+        "right": [0.98, 0.2, 1.0, 0.8]
+      },
+      "expect": [
+        "screen.luma.top < 1",
+        "screen.luma.bottom < 1",
+        "screen.luma.left > 4",
+        "screen.luma.right > 4",
+        "wide.hud.ago < 3",
+        "abs(wide.hud.move + 0.625) < 0.004"
+      ],
+      "stop_on_fail": false
+    },
+    {
+      "press": "0:set=widescreen_aspect=1,0f:wait:30f",
+      "shot": "ultra-auto",
+      "luma": {
+        "top": [0.0, 0.0, 1.0, 0.035],
+        "bottom": [0.0, 0.965, 1.0, 1.0],
+        "left": [0.0, 0.2, 0.02, 0.8],
+        "right": [0.98, 0.2, 1.0, 0.8]
+      },
+      "expect": [
+        "screen.luma.top > 4",
+        "screen.luma.bottom > 4",
+        "screen.luma.left > 4",
+        "screen.luma.right > 4",
+        "wide.hud.ago < 3",
+        "abs(wide.hud.move + 0.4375) < 0.004"
+      ],
+      "stop_on_fail": false
+    },
+    {
+      "press": "0:set=widescreen_aspect=169,0f:wait:30f",
+      "shot": "ultra-169-in-219",
+      "luma": {
+        "left": [0.0, 0.2, 0.05, 0.8],
+        "right": [0.95, 0.2, 1.0, 0.8]
+      },
+      "expect": [
+        "screen.luma.left < 1",
+        "screen.luma.right < 1",
+        "wide.hud.ago < 3",
+        "abs(wide.hud.move + 1/4) < 0.004"
+      ],
+      "stop_on_fail": false
+    },
+    {
+      "press": "0:set=widescreen_aspect=219,0f:wait:30f,0:start,1500:wait",
+      "shot": "pause-219",
+      "luma": {
+        "left": [0.0, 0.15, 0.2, 0.95],
+        "right": [0.8, 0.15, 1.0, 0.95]
+      },
+      "expect": [
+        "menu",
+        "screen.luma.right > 8",
+        "screen.luma.left > 8"
+      ],
+      "stop_on_fail": false
+    },
+    {
+      "press": "0:b,1500:wait",
+      "expect": [
+        "not menu"
+      ]
+    },
+    {
+      "press": "0:set=width=3200,0:set=height=900,0:set=widescreen_aspect=329,0f:wait:60f",
+      "shot": "ultra-329",
+      "luma": {
+        "top": [0.0, 0.0, 1.0, 0.035],
+        "bottom": [0.0, 0.965, 1.0, 1.0],
+        "left": [0.0, 0.2, 0.02, 0.8],
+        "right": [0.98, 0.2, 1.0, 0.8]
+      },
+      "expect": [
+        "window.w == 3200 and window.h == 900",
+        "screen.luma.top > 4",
+        "screen.luma.bottom > 4",
+        "screen.luma.left > 4",
+        "screen.luma.right > 4",
+        "wide.hud.ago < 3",
+        "abs(wide.hud.move + 0.625) < 0.004"
+      ],
+      "stop_on_fail": false
+    },
+    {
+      "press": "0:start,1500:wait",
+      "shot": "pause-329",
+      "luma": {
+        "left": [0.0, 0.15, 0.2, 0.95],
+        "right": [0.8, 0.15, 1.0, 0.95]
+      },
+      "expect": [
+        "menu",
+        "screen.luma.right > 8",
+        "screen.luma.left > 8"
+      ],
+      "stop_on_fail": false
+    },
+    {
+      "press": "0:b,1500:wait",
+      "expect": [
+        "not menu"
+      ]
+    }
+  ]
+}
