@@ -112,6 +112,7 @@ set_source_files_properties(${miniz_SOURCE_DIR}/miniz.c PROPERTIES COMPILE_OPTIO
 foreach(launcher CastlevaniaLauncher CastlevaniaLauncherTest)
 add_executable(${launcher} WIN32
     src/launcher/launcher.cpp
+    src/launcher/gamepad_win.cpp
     ${miniz_SOURCE_DIR}/miniz.c
     ${CMAKE_CURRENT_BINARY_DIR}/releases.cpp
     ${XBE_SDK_DIR}/runtime/kernel/disc.cpp
@@ -123,14 +124,14 @@ add_executable(${launcher} WIN32
     ${imgui_SOURCE_DIR}/backends/imgui_impl_dx11.cpp)
 target_include_directories(${launcher} PRIVATE ${XBE_SDK_DIR}/runtime)
 target_include_directories(${launcher} SYSTEM PRIVATE ${imgui_SOURCE_DIR} ${miniz_SOURCE_DIR})
-target_compile_definitions(${launcher} PRIVATE UNICODE _UNICODE _CRT_SECURE_NO_WARNINGS)
+target_compile_definitions(${launcher} PRIVATE UNICODE _UNICODE _CRT_SECURE_NO_WARNINGS IMGUI_IMPL_WIN32_DISABLE_GAMEPAD)
 # miniz's reading alone: no stdio, no clock, no compression, none of zlib's names
 target_compile_definitions(${launcher} PRIVATE MINIZ_NO_STDIO MINIZ_NO_TIME MINIZ_NO_DEFLATE_APIS
                            MINIZ_NO_ZLIB_COMPATIBLE_NAMES)
 target_compile_options(${launcher} PRIVATE -Wno-nontrivial-memcall)  # Dear ImGui's own sources
 # words.h checks every row of its phrases while compiling: more steps than clang allows by default
 target_compile_options(${launcher} PRIVATE -fconstexpr-steps=8388608)
-target_link_libraries(${launcher} PRIVATE tomlplusplus::tomlplusplus d3d11 d3d12 dxgi d3dcompiler bcrypt comdlg32 dwmapi shell32 urlmon
+target_link_libraries(${launcher} PRIVATE tomlplusplus::tomlplusplus SDL3::SDL3-static d3d11 d3d12 dxgi d3dcompiler bcrypt comdlg32 dwmapi shell32 urlmon
                       wininet ole32 windowscodecs)
 target_link_options(${launcher} PRIVATE -fuse-ld=lld)
 endforeach()

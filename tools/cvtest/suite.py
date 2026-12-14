@@ -374,6 +374,7 @@ PATH_AREAS = {
     "src/common/keyboard.cpp": ("input-pad", "input-keys-mouse", "speed", "settings-menu", "runner"),
     "src/common/menu.cpp": ("settings-menu", "settings-file"), "src/common/movies.cpp": ("movies", "subtitles"),
     "src/common/native_quit.h": ("boot", "input-pad", "settings-menu", "language", "saves"),
+    "src/launcher/gamepad_win.cpp": ("launcher", "input-pad"),
     "src/common/pc_text.cpp": ("text-pc", "translation"), "src/common/setup.cpp": ("boot", "install-update"),
     "src/common/telemetry.cpp": ("runner",), "src/common/texpack.cpp": ("texpack", "buttons"),
     "src/common/translation.cpp": ("translation", "map"),

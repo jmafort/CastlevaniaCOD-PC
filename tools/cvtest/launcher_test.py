@@ -409,7 +409,7 @@ def navigation(build):
         press("GamepadL1", "page.7")
         press("GamepadR1", "page.0")
         press("GamepadR1", "page.1")
-        press("GamepadDpadRight", "mode.0")
+        press("GamepadDpadRight" if LINUX else "GamepadLStickRight", "mode.0")
         press("GamepadDpadRight", "mode.1")
         press("GamepadFaceDown")
         check("display mode saved", lambda: settings(pkg).get("display_mode") == "borderless")

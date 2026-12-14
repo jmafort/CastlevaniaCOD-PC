@@ -91,6 +91,12 @@ extern char** environ;
 
 #ifdef _WIN32
 extern IMGUI_IMPL_API LRESULT ImGui_ImplWin32_WndProcHandler(HWND, UINT, WPARAM, LPARAM);
+void LauncherPadsInit();
+void LauncherPadsFrame(bool focused);
+void LauncherPadsShutdown();
+#ifdef CV_LAUNCHER_TEST
+int ListLauncherPads();
+#endif
 #endif
 // each release's xbe (its SHA-1, its certificate's title name, media, region and ratings) and the executable it was
 // recompiled into, written by CMake: the USA one first, then the European one
@@ -7830,8 +7836,10 @@ Launcher* g_launcher = nullptr;
 bool g_running = true;
 
 void LauncherNewFrame(bool focused) {
+#ifdef _WIN32
+    LauncherPadsFrame(focused);
+#else
     ImGuiIO& io = ImGui::GetIO();
-    // XInput still reports the pad while another application is in front.
     if (!focused) io.BackendFlags &= ~ImGuiBackendFlags_HasGamepad;
 #ifdef CV_LAUNCHER_TEST
     // A single button down and up through the normal ImGui input queue, without touching the desktop.
@@ -7856,6 +7864,7 @@ void LauncherNewFrame(bool focused) {
                 }
         }
     }
+#endif
 #endif
     ImGui::NewFrame();
 }
@@ -7970,6 +7979,9 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR, int show) {
     };
     if (has("--check-fonts")) return CheckFonts();
     if (has("--list-gpus")) return ListGpus();
+#ifdef CV_LAUNCHER_TEST
+    if (has("--list-gamepads")) return ListLauncherPads();
+#endif
     SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
     CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);  // WIC, for the pack's logo
     if (!args.empty() && (args[0] == "--fetch" || args[0] == "--unpack")) return TestFetch(args);
@@ -8069,6 +8081,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR, int show) {
     g_font_scale = scale;
     ImGui_ImplWin32_Init(g_hwnd);
     ImGui_ImplDX11_Init(g_dev, g_ctx);
+    LauncherPadsInit();
 
     Launcher launcher;
     // --page home|display|graphics|view|textures|game|controls|files opens on that page
@@ -8097,6 +8110,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR, int show) {
     g_paint = nullptr;
     g_launcher = nullptr;
 
+    LauncherPadsShutdown();
     ImGui_ImplDX11_Shutdown();
     ImGui_ImplWin32_Shutdown();
     ImGui::DestroyContext();
