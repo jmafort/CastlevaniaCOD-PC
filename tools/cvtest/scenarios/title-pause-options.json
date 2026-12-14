@@ -14,7 +14,7 @@
       "shot": "pause"
     },
     {
-      "press": "0:up,250:a,1500:wait",
+      "press": "0:up,250:up,500:a,1500:wait",
       "shot": "options",
       "expect": [
         "guest_bytes(0xB25558)[1 if guest_bytes(0xB25558)[0] == 0 else 2] == 9"

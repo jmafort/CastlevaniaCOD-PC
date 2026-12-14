@@ -209,6 +209,17 @@ tests of an area (TESTING.md, focused runs).
 | Display modes | `display` (*Linux*) | display | borderless and fullscreen fill the display, windowed is back to its size |
 | Linux on Wayland | `wayland` (*Linux*) | display | the first-save save continued on a headless Weston through SDL's Wayland video (the log says Video: wayland), Hector in the save room 5.27 with EXP, walking; by the game state, no screenshots |
 
+### Quit from the title and pause menus
+
+- `quit-title`, `quit-title-eu` and `quit-title-ptbr` wrap through Quit in both directions and check that Start
+  held on the entry cannot answer its question. No and B return to the selection. Explicit Yes exits cleanly.
+- `quit-languages` changes the launcher language with the question open, checking the title label, its position,
+  the translated question and the default selection in all seven languages.
+- `quit-sound` simulates an unlocked Sound Select in an isolated US test game. The fourth line still opens
+  Sound Select and the fifth asks for confirmation to quit.
+- `quit-pause` and `quit-pause-eu` navigate to the ninth row, cancel, resume play, reopen the pause menu and
+  confirm. The runner checks the save and settings files for changes on exit.
+
 ## The launcher
 
 | Feature | Tests | Areas | What they check |

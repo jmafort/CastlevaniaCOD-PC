@@ -440,6 +440,14 @@ translations; a phrase the launcher shows without a row there does not compile, 
 `--check-fonts` checks that every letter of every phrase, in each language, is in the fonts the launcher writes it
 with (a missing one shows as ?) and says which are missing; `install.py` runs it on every release.
 
+### Quitting from the game
+
+Choose **Quit** at the bottom of the title menu or the pause menu on either disc release.
+Press **Up** from the first entry to reach it directly. An unlocked **Sound Select** stays available above Quit.
+The confirmation starts on **No**. Move left to **Yes** and press **A** to exit, or press **B** to go back.
+With the default keyboard controls, use **W** to move up, **A** to move left, **Space** to confirm and **L** to cancel.
+Quitting during play discards progress since the last save.
+
 ### Settings Menu
 Press **F10** in game for the settings menu, or click both sticks in (**L3 + R3**) on a controller. The key can be
 changed in the launcher (Game tab), for keyboards where F10 needs Fn or is taken by another program. Every change
@@ -1090,7 +1098,7 @@ Each release has the licences of everything else in it in `THIRD_PARTY.txt`, and
   fork of.
 - [Xbox XBE Recomp](https://github.com/TGP482/XboxXBE-Recomp) by TGP482, the recompiler and runtime this is built on.
 - [Miasma of Gloom](https://github.com/illum1nerdi/Miasma-of-Gloom) by illum1nerdi for controller navigation in
-  the launcher and muted automated tests.
+  the launcher, muted automated tests and the original work on Quit in the title and pause menus.
 - [Castlevania-COD-Recomp](https://github.com/Neguchads/Castlevania-COD-Recomp) by Neguchads, for its findings in the
   game: Hector's shadow on the 4X multisample grid, and the addresses of the camera, maps, rooms and enemies; and for
   the Brazilian Portuguese pack and its layout, which [Translations](#translations) reads, and the game's text lookup.

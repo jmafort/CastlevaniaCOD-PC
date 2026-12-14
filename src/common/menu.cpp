@@ -30,6 +30,9 @@
 #include "app/app.h"
 #include "common/keys.h"
 #include "common/marks.h"
+#include "common/native_quit.h"
+#include "common/release.h"
+#include "xdk/d3d8.h"
 #include "common/translation_packs.h"
 #include "common/words.h"
 #include "core/log.h"
@@ -86,6 +89,7 @@ uint32_t g_volume = 100, g_music_volume = 100, g_effects_volume = 100;
 uint32_t g_rt_quality = 3;
 extern bool g_menu_spread;       // widescreen.cpp: the pause menu's columns toward the screen's sides
 extern std::string g_translation;  // translation.cpp: a fan translation's folder in mods, empty none
+bool TranslationActive();         // translation.cpp: the catalog actually loaded
 extern bool g_translation_dub;     // translation.cpp: its voices too
 extern bool g_hd_movies;         // movies.cpp: a movie pack's HD movies drawn
 extern bool g_movie_full_brightness;  // movies.cpp: the movies twice as bright as the game drew them
@@ -1206,11 +1210,12 @@ void PollKeys() {
     // a key waited for, or the one just taken still held: the menu's key and Escape are the wait's (KeyCapture)
     bool waiting = g_wait.input >= 0 || g_wait.held;
     bool menu = fg && Down(g_menu_key ? g_menu_key : VK_F10);
-    if (menu && !menu_was && !waiting) g_open = !g_open;
+    if (menu && !menu_was && !waiting && !native_quit::Active()) g_open = !g_open;
     menu_was = menu;
     bool escape = fg && Down(VK_ESCAPE);
     if (escape && !escape_was && !waiting) {
-        if (g_quit_asking) g_quit_asking = false;  // Quit game's question: No
+        if (native_quit::Active()) native_quit::Cancel();
+        else if (g_quit_asking) g_quit_asking = false;  // Quit game's question: No
         else if (g_title_asking) g_title_asking = false;  // Return to title's: No
         else g_open = false;
     }
@@ -1405,6 +1410,140 @@ void PlayMouse() {
 
 bool MenuOpen() { return g_open; }
 
+// The cursor and backdrop are retail sprites. Text is drawn at output resolution, in the
+// release's language, using the launcher's words for languages the disc doesn't provide.
+namespace native_quit {
+namespace {
+enum class Question { Off, No, Yes, Drain, Close };
+std::atomic<Question> question{Question::Off};
+std::mutex pad_lock;
+bool held = false;
+std::atomic<bool> from_title{false};
+ImFont* label_font = nullptr;
+struct RowState {
+    uint32_t frame;
+    int16_t center;
+    bool title, selected;
+};
+std::atomic<RowState> drawn{};
+
+int Language() {
+    if (cv::kEurope) {
+        switch (app::kGame.language()) {
+            case 3: return words::kDe;
+            case 4: return words::kFr;
+            case 5: return words::kEs;
+            case 6: return words::kIt;
+        }
+    }
+    if (TranslationActive() && g_translation == "PTBR-PS2") return words::kPt;
+    return words::Current();
+}
+}  // namespace
+
+void Row(bool title, int y, bool selected) {
+    drawn.store({d3d::Swaps(), int16_t(title ? y + 224 : y), title, selected});
+}
+
+bool Active() { return question != Question::Off; }
+
+void Ask(bool title) {
+    std::lock_guard lock(pad_lock);
+    if (Active() || g_open) return;
+    held = true;  // wait for the press that chose Quit to be released
+    from_title = title;
+    question = Question::No;
+    LOGR("quit: asked on the %s", title ? "title" : "pause menu");
+}
+
+void Cancel() {
+    std::lock_guard lock(pad_lock);
+    if (question == Question::No || question == Question::Yes) question = Question::Drain;
+}
+
+// Keyboard bindings and controllers have already been combined. Discard the entire closing
+// press, including repeats, so a cancellation cannot also choose the row or leave the menu.
+bool Pad(const input::Pad& p) {
+    if (!Active()) return false;
+    std::lock_guard lock(pad_lock);
+    bool a = p.analog[0] > 0x40, cancel = p.analog[1] > 0x40 || (p.buttons & 0x30);
+    bool left = (p.buttons & 4) || p.lx < -16000, right = (p.buttons & 8) || p.lx > 16000;
+    bool down = a || cancel || left || right;
+    auto q = question.load();
+    if (q == Question::Drain) {
+        if (!down && !(p.buttons & 0xCF)) question = Question::Off;
+    } else if ((q == Question::Yes || q == Question::No) && !held) {
+        if (cancel) question = Question::Drain;
+        else if (a) question = q == Question::Yes ? Question::Close : Question::Drain;
+        else if (left != right) question = left ? Question::Yes : Question::No;
+    }
+    held = down && (held || a || cancel);  // allow A while still holding a direction
+    return true;
+}
+
+void Draw() {
+    auto q = question.load();
+    if (q == Question::Close) {
+        QuitGame();
+        return;
+    }
+    bool asking = q == Question::No || q == Question::Yes;
+    const RowState row = drawn.load();
+    bool visible = row.center && d3d::Swaps() - row.frame <= 1;
+    if (!visible && !asking) return;
+    ImVec2 size = ImGui::GetIO().DisplaySize;
+    ImDrawList* dl = ImGui::GetForegroundDrawList();
+    int lang = Language();
+    auto word = [lang](words::Key k) { return words::kRows[k.row].text[lang]; };
+    auto text = [&](ImFont* font, float fs, const char* str, float x, float y, float limit, ImU32 color,
+                    const char* mark) {
+        ImVec2 dim = font->CalcTextSizeA(fs, FLT_MAX, 0, str);
+        if (dim.x > limit) {
+            fs *= limit / dim.x;
+            dim = font->CalcTextSizeA(fs, FLT_MAX, 0, str);
+        }
+        ImVec2 pos{std::round(x - dim.x / 2), std::round(y - fs * 0.5f)};
+        float edge = std::max(1.f, std::round(fs * 0.034f));
+        for (float dx : {-edge, edge})
+            for (float dy : {-edge, edge})
+                dl->AddText(font, fs, {pos.x + dx, pos.y + dy}, IM_COL32(0, 3, 14, 245), str);
+        dl->AddText(font, fs, pos, color, str);
+        if (g_marks.On()) {
+            g_marks.Text(str);
+            g_marks.Rect(mark, pos, {pos.x + dim.x, pos.y + fs});
+        }
+    };
+    if (visible) {
+        bool title = row.title;
+        float sy = size.y / 448.f;
+        float x = size.x * 0.5f + (title ? 0 : 12.f * size.y / 384.f);
+        ImFont* font = label_font;
+        if (!font || (lang == words::kRu && !font->FindGlyphNoFallback(0x0412))) font = ImGui::GetFont();
+        text(font, sy * (title ? 24 : 22), word("Quit"), x, (row.center + 1) * sy,
+             sy * (title ? 188 : 92), IM_COL32(238, 237, 223, 255),
+             title ? "native.title" : "native.pause");
+        if (row.selected) g_marks.Text("native.focus");
+    }
+    if (!asking) return;
+    float u = std::min(size.x / 640.f, size.y / 448.f), cx = size.x / 2, cy = size.y / 2;
+    dl->AddRectFilled({0, 0}, size, IM_COL32(0, 0, 12, 126));
+    dl->AddRectFilled({cx - 264*u, cy - 49*u}, {cx + 264*u, cy + 49*u}, IM_COL32(3, 13, 48, 246));
+    dl->AddRect({cx - 264*u, cy - 49*u}, {cx + 264*u, cy + 49*u}, IM_COL32(129, 189, 240, 255), 0, 0, u);
+    dl->AddRect({cx - 260*u, cy - 45*u}, {cx + 260*u, cy + 45*u}, IM_COL32(36, 85, 133, 255));
+    const char* prompt = from_title ? word("Quit the game?") :
+                                      word("Quit the game and lose any progress since the last save?");
+    text(ImGui::GetFont(), 19*u, prompt, cx, cy - 18*u, 490*u, IM_COL32_WHITE, "native.ask");
+    for (bool yes : {true, false}) {
+        bool selected = (q == Question::Yes) == yes;
+        float x = cx + (yes ? -70 : 70)*u;
+        if (selected) dl->AddRectFilled({x-60*u, cy+4*u}, {x+60*u, cy+34*u}, IM_COL32(111, 41, 127, 255), 3*u);
+        text(ImGui::GetFont(), 20*u, yes ? word("Yes") : word("No"), x, cy + 19*u, 110*u,
+             selected ? IM_COL32_WHITE : IM_COL32(175, 190, 220, 255), yes ? "native.yes" : "native.no");
+    }
+    g_marks.Text(q == Question::Yes ? "native.focus.yes" : "native.focus.no");
+}
+}  // namespace native_quit
+
 namespace {
 
 // the menu's window: its id after ###, the same in every language (its title, MenuTitle, is the language's)
@@ -1517,6 +1656,21 @@ void MenuWindow() {
         ImFontConfig cfg;
         cfg.SizePixels = 13.0f * scale;
         io.Fonts->AddFontDefault(&cfg);
+    }
+    // The same bold italic Palatino face as the launcher's, with the regular menu font as a fallback.
+    native_quit::label_font = nullptr;
+    std::error_code ec;
+#ifdef _WIN32
+    const std::filesystem::path labels[] = {L"C:\\Windows\\Fonts\\palabi.ttf", L"C:\\Windows\\Fonts\\georgiaz.ttf"};
+#else
+    const std::filesystem::path labels[] = {app::ExeDir() / "fonts" / "P052-BoldItalic.otf",
+                                            "/usr/share/fonts/opentype/urw-base35/P052-BoldItalic.otf",
+                                            "/usr/share/fonts/truetype/dejavu/DejaVuSerif-BoldItalic.ttf"};
+#endif
+    for (const auto& path : labels) {
+        if (!std::filesystem::exists(path, ec)) continue;
+        native_quit::label_font = io.Fonts->AddFontFromFileTTF(path.string().c_str(), 52.f * scale, nullptr, kMenuGlyphs);
+        if (native_quit::label_font) break;
     }
     Style(scale);
     g_scaled = true;
@@ -1634,6 +1788,7 @@ void MenuUi(double fps) {
     b_was = b;
     static bool shown = false;  // the menu drawn the frame before
     if (!g_open) {
+        native_quit::Draw();
         busy_was = shown = false;
         g_quit_asking = false;  // Quit game's question goes with the menu
         g_title_asking = false;  // and Return to title's

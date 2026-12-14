@@ -94,6 +94,7 @@
 #include "xdk/d3d8.h"
 
 #include "keys.h"
+#include "native_quit.h"
 #include "release.h"
 
 namespace fs = std::filesystem;
@@ -1410,6 +1411,12 @@ void KeyboardPad(int port, input::Pad& p) {
         if (l.running && l.goals && !MenuOpen()) BotPad(to);
     }
     if (input::VirtualOn()) input::VirtualSet(scripted);
+    if (native_quit::Pad(p)) {
+        p = input::Pad{};
+        p.connected = true;
+        TelemetryFrame(p);
+        return;
+    }
     MouseCamera(p, MenuOpen());
     Sprint(p, MenuOpen());
     SpeedUp(p, MenuOpen());

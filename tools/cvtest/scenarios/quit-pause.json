@@ -1,0 +1,22 @@
+{
+  "name": "quit-pause",
+  "after": "newgame.json",
+  "clean_exit": true,
+  "settings": {"width": 1280, "height": 720},
+  "note": "The ninth row on the native status page after a new game. Back out into the same page, close it, resume the game, then confirm a clean exit. The new save and settings stay byte for byte unchanged after opening the question.",
+  "steps": [
+    {"press": "0f:start:5f,75f:wait:10f", "shot": "status", "expect": ["menu", "'native.pause' in menu_controls"]},
+    {"press": "0f:up:4f,20f:wait:10f", "shot": "quit", "expect": ["'native.focus' in menu_texts"]},
+    {"press": "0f:a:20f,30f:wait:10f", "files_kept": true, "shot": "asked",
+     "expect": ["menu", "'native.ask' in menu_controls", "'native.focus.no' in menu_texts"]},
+    {"press": "0f:b:5f,20f:wait:10f", "expect": ["menu", "'native.ask' not in menu_controls", "'native.focus' in menu_texts"]},
+    {"press": "0f:down:4f,20f:wait:10f", "expect": ["menu", "'native.focus' not in menu_texts"]},
+    {"press": "0f:b:5f,70f:wait:10f", "shot": "resumed",
+     "expect": ["not menu", "player.active", "'native.pause' not in menu_controls"]},
+    {"press": "0f:start:5f,75f:wait:10f", "expect": ["menu", "'native.pause' in menu_controls"]},
+    {"press": "0f:up:4f,20f:wait:10f", "expect": ["'native.focus' in menu_texts"]},
+    {"press": "0f:a:5f,25f:wait:10f", "expect": ["'native.focus.no' in menu_texts"]},
+    {"press": "0f:left:5f,20f:wait:10f", "shot": "yes", "expect": ["'native.focus.yes' in menu_texts"]},
+    {"press": "0f:a:5f,30f:wait:5f", "exits": 10, "capture": false, "state": false}
+  ]
+}

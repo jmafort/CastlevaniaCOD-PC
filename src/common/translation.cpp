@@ -557,6 +557,8 @@ void TranslationInit() {
          g_files.size(), g_translation_dub ? "its own" : "the game's", voices, g_texts.size());
 }
 
+bool TranslationActive() { return g_active.load(std::memory_order_relaxed); }
+
 // the text the game looked up by its ID (hooks.cpp, CV_TEXT), its address in guest memory: the pack's in place of the
 // English one, the table's own otherwise
 static uint32_t Lookup(uint8_t* base, uint32_t id, uint32_t original) {

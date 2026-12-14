@@ -68,7 +68,7 @@
       ]
     },
     {
-      "press": "0:up,800:wait",
+      "press": "0:up,250:up,800:wait",
       "shot": "pause-up"
     },
     {

@@ -20,6 +20,7 @@
 #include <vector>
 
 #include "app/app.h"
+#include "common/native_quit.h"
 #include "common/release.h"
 #include "core/log.h"
 #include "cpu/x86_ops.h"
@@ -609,6 +610,10 @@ bool QualifiedPausePage(const uint8_t* base) {
     }
 }
 
+// A title wrap goes through one extra row. While on it the game still has a valid, one-based
+// selection (New Game). No fake unlock or fifth index ever reaches Sound Select or the demo.
+static std::atomic<bool> s_title_quit{false};
+
 // Ask the pause owner to do its usual close and release its tasks first.
 #define CV_PAD_PRESSED CV_PICK(000423F0, 00042600)
 X86_EXTERN_FUNC(CV_ORIGINAL(CV_PAD_PRESSED));
@@ -616,6 +621,13 @@ X86_FUNC(CV_HOOK(CV_PAD_PRESSED)) {
     uint32_t caller;
     std::memcpy(&caller, base + ctx.esp, 4);
     CV_ORIGINAL(CV_PAD_PRESSED)(ctx, base);
+    if (caller == CV_PICK(0x3240C9, 0x325B79)) {
+        if (s_title_quit && (ctx.eax & 0x110)) native_quit::Ask(true);  // A or Start
+        if (native_quit::Active()) {
+            ctx.eax = 0;
+            std::memset(base + CV_PICK(0xB2927C, 0xB30BE0), 0, 4);  // suspend the attract-mode timer
+        }
+    }
     if (caller == CV_PICK(0x30C4AA, 0x30DCCD) && ReturnToTitleHeld(1000, false) &&
         TitleReturnInPlay(base) && QualifiedPausePage(base))
         ctx.eax |= 0x10;
@@ -625,6 +637,27 @@ X86_EXTERN_FUNC(CV_ORIGINAL(CV_SET_FLAG));
 X86_FUNC(CV_HOOK(CV_SET_FLAG)) {
     uint32_t caller;
     std::memcpy(&caller, base + ctx.esp, 4);
+    uint32_t id;
+    std::memcpy(&id, base + ctx.esp + 4, 4);
+    if (id == 0x83E0) {
+        if (caller == CV_PICK(0x324202, 0x325CB2)) {
+            // Both versions keep the previous choice in EDI. The native last item is 3 or 4.
+            uint32_t next;
+            std::memcpy(&next, base + ctx.esp + 8, 4);
+            if (next != ctx.edi) {
+                if (s_title_quit) {
+                    s_title_quit = false;
+                    if (next == 2) next = 1;  // Down from Quit
+                } else if ((ctx.edi == 1 && next >= 3) || (ctx.edi >= 3 && next == 1)) {
+                    s_title_quit = true;
+                    next = 1;
+                }
+                std::memcpy(base + ctx.esp + 8, &next, 4);
+            }
+        } else {
+            s_title_quit = false;
+        }
+    }
     CV_ORIGINAL(CV_SET_FLAG)(ctx, base);
     if (caller != CV_PICK(0x57CD2, 0x57E72)) return;
     RecordTitleReturn();
@@ -644,4 +677,73 @@ X86_FUNC(CV_HOOK(CV_SET_FLAG)) {
     ResetPlayInput();
     if (TitleByMenu()) LOGR("title: the menu's Return to title, returning to the title at frame %u", unsigned(d3d::Swaps()));
     else LOGR("title: Back and Start held, returning to the title at frame %u", unsigned(d3d::Swaps()));
+}
+
+// The menu and its two highlight sprites use the same 32-unit spacing. Fit a fourth or fifth
+// line between the logo and the copyright. Leave the sprite sheets and all other menus alone.
+#define CV_TITLE_XY CV_PICK(00357B30, 00359AB0)
+X86_EXTERN_FUNC(CV_ORIGINAL(CV_TITLE_XY));
+X86_FUNC(CV_HOOK(CV_TITLE_XY)) {
+    uint32_t caller;
+    std::memcpy(&caller, base + ctx.esp, 4);
+    bool word = caller == CV_PICK(0x323978, 0x325428);
+    bool bar = caller == CV_PICK(0x323DC2, 0x325872);
+    bool glow = caller == CV_PICK(0x323E63, 0x325913);
+    if (word || bar || glow) {
+        int y;
+        std::memcpy(&y, base + ctx.esp + 12, 4);
+        int offset = glow ? 12 : 0;
+        int line = y + offset;
+        bool sound = (line & 31) == 4;  // first row at 68 with Sound Select, 76 without
+        int row = (line - (sound ? 68 : 76)) / 32;
+        int first = sound ? 50 : 68, spacing = sound ? 30 : 32, count = sound ? 4 : 3;
+        if (!word && s_title_quit) row = count;
+        y = first + row * spacing - offset;
+        std::memcpy(base + ctx.esp + 12, &y, 4);
+        if (word && row == 0 && base[CV_PICK(0xB29278, 0xB30BDC)] == 1)
+            native_quit::Row(true, first + count * spacing, s_title_quit);
+    }
+    CV_ORIGINAL(CV_TITLE_XY)(ctx, base);
+}
+
+// Adapted from illum1nerdi/Miasma-of-Gloom c58cb67. Only the root status list's input and
+// drawing request nine rows. The existing frame table has ten entries in both releases.
+#define CV_PLATE_LIST CV_PICK(0030BF80, 0030D7B0)
+X86_EXTERN_FUNC(CV_ORIGINAL(CV_PLATE_LIST));
+X86_FUNC(CV_HOOK(CV_PLATE_LIST)) {
+    uint32_t caller;
+    std::memcpy(&caller, base + ctx.esp, 4);
+    if (caller == CV_PICK(0x30C2D3, 0x30DAF3) || caller == CV_PICK(0x310CCB, 0x3124DB)) {
+        constexpr uint32_t rows[] = {9, 9};
+        std::memcpy(base + ctx.esp + 8, rows, sizeof(rows));
+    }
+    CV_ORIGINAL(CV_PLATE_LIST)(ctx, base);
+}
+
+#define CV_PLATE_DRAW CV_PICK(00310200, 00311A10)
+X86_EXTERN_FUNC(CV_ORIGINAL(CV_PLATE_DRAW));
+X86_FUNC(CV_HOOK(CV_PLATE_DRAW)) {
+    uint32_t args[6];  // caller, sprite, x, y, word, selected
+    std::memcpy(args, base + ctx.esp, sizeof(args));
+    if (args[0] == CV_PICK(0x310D34, 0x312544) && args[3] == 0x70 + 8 * 32) {
+        // Draw the normal green background and cursor. Repeat its last layer instead of another page's word.
+        uint32_t plate = 0x4A;
+        std::memcpy(base + ctx.esp + 16, &plate, 4);
+        native_quit::Row(false, args[3] + 12, args[5] != 0);
+    }
+    CV_ORIGINAL(CV_PLATE_DRAW)(ctx, base);
+}
+
+#define CV_PLATE_PAD CV_PICK(0030C2C0, 0030DAE0)
+X86_EXTERN_FUNC(CV_ORIGINAL(CV_PLATE_PAD));
+X86_FUNC(CV_HOOK(CV_PLATE_PAD)) {
+    // The ninth line would dispatch page 10 on the next tick. Keep the root active during the question.
+    uint8_t* transition = base + CV_PICK(0xB2555D, 0xB2CEBD);
+    uint8_t before[2];
+    std::memcpy(before, transition, 2);
+    CV_ORIGINAL(CV_PLATE_PAD)(ctx, base);
+    if (!before[0] && transition[0] == 2 && transition[1] == 10) {
+        std::memcpy(transition, before, 2);
+        native_quit::Ask(false);
+    }
 }

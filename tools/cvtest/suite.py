@@ -325,6 +325,9 @@ AREAS_BY_SCENARIO = {
     "menu-scroll": ("settings-menu",), "menu-fit": ("settings-menu",), "menu-drag": ("settings-menu",),
     "menu-language": ("settings-menu", "language"),
     "quit-pad": ("settings-menu", "input-pad"), "quit-keys": ("settings-menu", "input-keys-mouse"),
+    "quit-title": ("boot", "input-pad", "language", "saves"), "quit-sound": ("boot", "input-pad"),
+    "quit-languages": ("boot", "language", "settings-file"),
+    "quit-pause": ("settings-menu", "input-pad", "language", "saves"),
     "totitle-pad": ("settings-menu", "input-pad", "boot", "saves"), "totitle-keys": ("settings-menu", "input-keys-mouse", "boot"),
     "totitle-movie": ("settings-menu", "input-pad", "boot", "movies"),
     "keys-rebind": ("input-keys-mouse", "settings-menu", "settings-file"), "keys-rebind-play": ("input-keys-mouse", "settings-menu"), "ao": ("shadows", "render-aa-upscale"),
@@ -370,6 +373,7 @@ PATH_AREAS = {
     "src/common/icon.cpp": ("boot", "launcher"),
     "src/common/keyboard.cpp": ("input-pad", "input-keys-mouse", "speed", "settings-menu", "runner"),
     "src/common/menu.cpp": ("settings-menu", "settings-file"), "src/common/movies.cpp": ("movies", "subtitles"),
+    "src/common/native_quit.h": ("boot", "input-pad", "settings-menu", "language", "saves"),
     "src/common/pc_text.cpp": ("text-pc", "translation"), "src/common/setup.cpp": ("boot", "install-update"),
     "src/common/telemetry.cpp": ("runner",), "src/common/texpack.cpp": ("texpack", "buttons"),
     "src/common/translation.cpp": ("translation", "map"),
@@ -431,6 +435,7 @@ RELEASE_ROWS = (
     "subtitles", "dullahan-eu",
     "title-combo",  # 1.15: Back + Start back to the title in the same game, then Continue and Load (the core case)
     "quit-pad",  # issue 39: the menu's Quit game by controller, the game ended by itself with code 0 (about a minute)
+    "quit-title", "quit-pause-eu", "quit-sound",
     "launcher-nav",  # desktop navigation on the test build, including controller focus and save-on-change
     "download-core",  # 1.15.1 (issue 38): a download cut once continued, a 404 said, a close during a stall not waited
     "install-usa", "install-eu", "recomplauncher", "update", "launcher", "discs")
@@ -1151,6 +1156,14 @@ def tests():
         # issue 39: Quit game in the menu, asked first, the game ended as its window's close ends it: by controller on
         # the USA release, by keyboard on the European one (the menu is the port's: one run of each)
         scenario("quit-pad", needs=["save:user19eu"]),
+        scenario("quit-title"),
+        scenario("quit-title", *eu, "--set", "game_language=3", test="quit-title-eu", needs=["eu"]),
+        scenario("quit-title", "--set", "translation=PTBR-PS2", test="quit-title-ptbr", needs=["translation"],
+                 env=folder_env("translation", "CV_MODS")),
+        scenario("quit-languages"),
+        scenario("quit-sound"),
+        scenario("quit-pause"),
+        scenario("quit-pause", *eu, "--set", "game_language=5", test="quit-pause-eu", needs=["eu"]),
         scenario("quit-keys", *eu, test="quit-keys-eu", needs=["eu", "save:user19eu"]),
         # beside issue 39: Return to title in the menu, asked first, then what Back + Start does (its setting off): by
         # controller on the USA release (the entry disabled at the title, then the game's own return from play), by

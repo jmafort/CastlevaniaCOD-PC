@@ -1,0 +1,16 @@
+{
+  "name": "quit-sound",
+  "note": "An isolated USA test game only. Simulate the unlocked Sound Select bit (flag 0x30008005, group 3 word 2 bit 5) in guest RAM on the title. Never load or write a player save. The fourth row is still Sound Select, with Quit below it.",
+  "settings": {"width": 1280, "height": 720},
+  "steps": [
+    {"until": "ui.screen == 'title' and ui.title.live == 1 and frame >= 640", "poll": "10f:wait", "timeout": 120},
+    {"press": "0f:poke=B233D8/32,10f:wait:30f", "shot": "unlocked"},
+    {"press": "0f:up:4f,22f:wait:8f", "shot": "quit", "expect": ["'native.focus' in menu_texts"]},
+    {"press": "0f:up:4f,22f:wait:8f", "shot": "sound", "expect": ["ui.title.cursor == 3", "'native.focus' not in menu_texts"]},
+    {"press": "0f:down:4f,22f:wait:8f", "expect": ["'native.focus' in menu_texts"]},
+    {"press": "0f:a:4f,20f:wait:8f", "shot": "asked", "expect": ["'native.focus.no' in menu_texts"]},
+    {"press": "0f:b:4f,20f:wait:8f", "expect": ["'native.focus' in menu_texts", "'native.ask' not in menu_controls"]},
+    {"press": "0f:up:4f,22f:wait:8f", "expect": ["ui.title.cursor == 3"]},
+    {"press": "0f:a:4f,75f:wait:20f", "shot": "sound-open", "expect": ["ui.screen != 'title'", "'native.ask' not in menu_controls"]}
+  ]
+}
