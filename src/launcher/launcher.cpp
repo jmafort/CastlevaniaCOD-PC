@@ -5243,10 +5243,18 @@ void TestScroll() {
     fs::remove(file, ec);
 }
 
+// Custom controls paint over the button. Keep ImGui's focus ring just outside their edges.
+bool NavButton(const char* id, ImVec2 size, ImGuiButtonFlags flags = 0) {
+    bool pressed = ImGui::InvisibleButton(id, size, flags);
+    if (ImGui::IsItemFocused() && ImGui::IsItemVisible())
+        ImGui::RenderNavHighlight(ImRect(ImGui::GetItemRectMin(), ImGui::GetItemRectMax()), ImGui::GetItemID());
+    return pressed;
+}
+
 bool Toggle(const char* id, bool& v) {
     ImVec2 size{S(46), S(22)};
     ImVec2 a = ImGui::GetCursorScreenPos();
-    bool pressed = ImGui::InvisibleButton(id, size);
+    bool pressed = NavButton(id, size);
     g_marks.Mark(id);
     if (pressed) v = !v;
     float t = Ease(ImGui::GetItemID(), v);
@@ -5281,7 +5289,7 @@ bool Segmented(const char* id, T& value, const std::vector<T>& values, const std
         ImVec2 p{a.x + w * float(i), a.y};
         ImGui::SetCursorScreenPos(p);
         ImGui::PushID(int(i));
-        if (ImGui::InvisibleButton("seg", {w, h}) && !(values[i] == value)) {
+        if (NavButton("seg", {w, h}) && !(values[i] == value)) {
             value = values[i];
             changed = true;
         }
@@ -5320,17 +5328,25 @@ bool Slider(const char* id, uint32_t& value, uint32_t lo, uint32_t hi, const std
     ImGui::PushID(id);
     float avail = ImGui::GetContentRegionAvail().x, h = S(32);
     ImVec2 a = ImGui::GetCursorScreenPos();
-    ImGui::InvisibleButton("track", {avail, h});
+    NavButton("track", {avail, h});
     g_marks.Mark(id);
     bool hover = ImGui::IsItemHovered(), changed = false;
     uint32_t v = std::clamp(value, lo, hi);
-    if (ImGui::IsItemActive()) {
+    if (ImGui::IsItemActive() && ImGui::GetCurrentContext()->ActiveIdSource == ImGuiInputSource_Mouse) {
         float t = std::clamp((ImGui::GetIO().MousePos.x - a.x) / avail, 0.0f, 1.0f);
         v = lo + uint32_t(std::lround(t * float(hi - lo)));
     }
     if (ImGui::IsItemFocused()) {
-        if (ImGui::IsKeyPressed(ImGuiKey_LeftArrow) && v > lo) v--;
-        if (ImGui::IsKeyPressed(ImGuiKey_RightArrow) && v < hi) v++;
+        // Keep horizontal navigation on the track, even at its ends. The keyboard can still fine-tune by one.
+        bool left = ImGui::IsKeyPressed(ImGuiKey_GamepadDpadLeft) || ImGui::IsKeyPressed(ImGuiKey_GamepadLStickLeft);
+        bool right = ImGui::IsKeyPressed(ImGuiKey_GamepadDpadRight) || ImGui::IsKeyPressed(ImGuiKey_GamepadLStickRight);
+        uint32_t step = left || right ? std::max(1u, (hi - lo) / 50) : 1;
+        left |= ImGui::IsKeyPressed(ImGuiKey_LeftArrow);
+        right |= ImGui::IsKeyPressed(ImGuiKey_RightArrow);
+        if (left || right) {
+            ImGui::NavMoveRequestCancel();
+            if (left != right) v = left ? v - std::min(step, v - lo) : v + std::min(step, hi - v);
+        }
     }
     if (v != value) {
         value = v;
@@ -5379,7 +5395,7 @@ bool Button(const char* label, ImVec2 size, Kind kind = Kind::Secondary, ImFont*
     if (size.x == 0) size.x = ts.x + S(40) + size.y * 0.6f;
     if (size.x < 0) size.x = ImGui::GetContentRegionAvail().x;
     ImVec2 a = ImGui::GetCursorScreenPos();
-    bool pressed = ImGui::InvisibleButton(label, size);
+    bool pressed = NavButton(label, size);
     g_marks.Mark(label);
     bool disabled = ImGui::GetItemFlags() & ImGuiItemFlags_Disabled;
     float hv = Ease(ImGui::GetItemID(), ImGui::IsItemHovered() && !disabled, 14);
@@ -5426,7 +5442,8 @@ bool Button(const char* label, ImVec2 size, Kind kind = Kind::Secondary, ImFont*
 void BeginCard(const char* id, float pad_y = 0) {
     ImGui::PushStyleColor(ImGuiCol_ChildBg, 0);
     ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, {S(22), pad_y ? pad_y : S(18)});
-    ImGui::BeginChild(id, {0, 0}, ImGuiChildFlags_AutoResizeY | ImGuiChildFlags_AlwaysUseWindowPadding);
+    ImGui::BeginChild(id, {0, 0}, ImGuiChildFlags_AutoResizeY | ImGuiChildFlags_AlwaysUseWindowPadding |
+                                    ImGuiChildFlags_NavFlattened);
 }
 void EndCard() {
     ImGui::EndChild();
@@ -5515,7 +5532,7 @@ void Label(const char* s) {
 bool NavItem(const char* label, bool selected) {
     ImVec2 size{ImGui::GetContentRegionAvail().x, S(38)};
     ImVec2 a = ImGui::GetCursorScreenPos();
-    bool pressed = ImGui::InvisibleButton(label, size);
+    bool pressed = NavButton(label, size);
     float hv = Ease(ImGui::GetItemID(), ImGui::IsItemHovered(), 14);
     float on = Ease(ImGui::GetItemID() + 1, selected, 14);
     ImDrawList* dl = ImGui::GetWindowDrawList();
@@ -6192,13 +6209,21 @@ public:
                      ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoSavedSettings |
                          ImGuiWindowFlags_NoBringToFrontOnFocus | ImGuiWindowFlags_NoBackground);
         bool keep = true;
-        Sidebar();
+        // Home links change page after the sidebar has drawn. Move focus off the old link next frame.
+        bool from_home = page_scrolled_ == kHome && page_ != kHome && io.NavVisible;
+        bool enter = Sidebar() || from_home;
         ImGui::SameLine(0, 0);
         ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, {S(36), S(28)});
         // another page opens at its top, not as far down as the page before was scrolled
-        if (page_ != page_scrolled_) ImGui::SetNextWindowScroll({0, 0});
+        if (enter || page_ != page_scrolled_) ImGui::SetNextWindowScroll({0, 0});
         page_scrolled_ = page_;
         ImGui::BeginChild("page", {0, 0}, ImGuiChildFlags_AlwaysUseWindowPadding);
+        if (enter) {
+            ImGuiWindow* page = ImGui::GetCurrentWindow();
+            ImGui::FocusWindow(page);
+            ImGui::NavInitWindow(page, true);  // first enabled control, including those inside cards
+            ImGui::NavRestoreHighlightAfterMove();
+        }
         TestScroll();
         ImGui::PushFont(g_body);
         switch (page_) {
@@ -6314,7 +6339,29 @@ private:
         status_time_ = ImGui::GetTime() - 3;  // a second's fade
     }
 
-    void Sidebar() {
+    // ImGui navigates within each pane. Right enters the highlighted page. B or Escape leaves a child
+    // window in NewFrame, so when focus lands on the parent, put it on the corresponding sidebar item.
+    bool Sidebar() {
+        ImGuiContext& g = *ImGui::GetCurrentContext();
+        bool navigate = !g_key_waiting && !key_held_ && !g.NavWindowingTarget &&
+                        !ImGui::IsPopupOpen(nullptr, ImGuiPopupFlags_AnyPopup);
+        bool focus_side = false, enter = false;
+        if (g_key_waiting && ImGui::IsKeyPressed(ImGuiKey_GamepadFaceRight, false)) {
+            key_input_ = -1;
+            focus_side = true;
+        } else if (navigate) {
+            int turn = int(ImGui::IsKeyPressed(ImGuiKey_GamepadR1, false)) -
+                       int(ImGui::IsKeyPressed(ImGuiKey_GamepadL1, false));
+            if (turn) {
+                page_ = (page_ + kPageCount + turn) % kPageCount;
+                focus_side = true;
+            } else if (g.NavWindow == ImGui::GetCurrentWindow()) {
+                focus_side = ImGui::IsKeyPressed(ImGuiKey_GamepadFaceRight, false) ||
+                             ImGui::IsKeyPressed(ImGuiKey_Escape, false) || g.NavMoveDir != ImGuiDir_None;
+                enter = g.NavMoveDir == ImGuiDir_Right;
+            }
+        }
+        if (focus_side) ImGui::NavMoveRequestCancel();
         ImDrawList* dl = ImGui::GetWindowDrawList();
         ImVec2 a = ImGui::GetCursorScreenPos();
         float w = S(232), h = ImGui::GetIO().DisplaySize.y;
@@ -6347,6 +6394,15 @@ private:
             }
             if (i == kFiles) ImGui::Dummy({0, S(6)});
             if (NavItem(T(kPages[i]), page_ == i)) page_ = i;
+            if (focus_side && page_ == i) {
+                ImGui::FocusWindow(ImGui::GetCurrentWindow());
+                ImGui::SetFocusID(ImGui::GetItemID(), ImGui::GetCurrentWindow());
+                ImGui::NavRestoreHighlightAfterMove();
+            } else if (navigate && ImGui::IsItemFocused() && g.NavMoveDir == ImGuiDir_Right) {
+                ImGui::NavMoveRequestCancel();
+                page_ = i;
+                enter = true;
+            }
             g_marks.Mark("page." + std::to_string(i));
         }
 
@@ -6375,6 +6431,7 @@ private:
         }
         ImGui::EndChild();
         ImGui::PopStyleVar();
+        return enter;
     }
 
     // the launcher's language, each by its name in itself (ShowLanguage puts it on)
@@ -6675,7 +6732,7 @@ private:
             if (i % 2) ImGui::SameLine(0, gap);
             ImVec2 p = ImGui::GetCursorScreenPos();
             ImGui::PushID(i);
-            if (ImGui::InvisibleButton("tile", {tw, th})) page_ = tiles[i].page;
+            if (NavButton("tile", {tw, th})) page_ = tiles[i].page;
             float hv = Ease(ImGui::GetItemID(), ImGui::IsItemHovered(), 14);
             ImGui::PopID();
             Box(dl, p, p + ImVec2(tw, th), Mix(kCard, kCardHi, hv), kCardLo, Mix(kLine, kLineHi, hv));
@@ -7459,7 +7516,7 @@ private:
         std::string id = std::string("key.") + cv::kKeyInputs[in].name + "." + std::to_string(which);
         std::string text = waiting ? T("Press a key") : vk ? KeyName(vk) : "-";
         // on its press, not its release: the next press on it is a mouse button's to take
-        bool clicked = ImGui::InvisibleButton(id.c_str(), size, ImGuiButtonFlags_PressedOnClick) && !took;
+        bool clicked = NavButton(id.c_str(), size, ImGuiButtonFlags_PressedOnClick) && !took;
         g_marks.Mark(id);
         bool hover = ImGui::IsItemHovered();
         float t = Ease(ImGui::GetItemID(), waiting, 16);
@@ -7772,6 +7829,37 @@ private:
 Launcher* g_launcher = nullptr;
 bool g_running = true;
 
+void LauncherNewFrame(bool focused) {
+    ImGuiIO& io = ImGui::GetIO();
+    // XInput still reports the pad while another application is in front.
+    if (!focused) io.BackendFlags &= ~ImGuiBackendFlags_HasGamepad;
+#ifdef CV_LAUNCHER_TEST
+    // A single button down and up through the normal ImGui input queue, without touching the desktop.
+    static const char* state = std::getenv("CV_LAUNCHER_STATE");
+    if (state && std::getenv("CV_TEST_PAD")) {
+        static const std::string file = std::string(state) + ".pad";
+        static ImGuiKey held = ImGuiKey_None;
+        io.BackendFlags |= ImGuiBackendFlags_HasGamepad;
+        std::error_code ec;
+        if (held != ImGuiKey_None) {
+            io.AddKeyEvent(held, false);
+            held = ImGuiKey_None;
+            fs::remove(file, ec);
+        } else if (fs::exists(file, ec)) {
+            std::string name;
+            std::getline(std::ifstream(file), name);
+            for (int k = ImGuiKey_NamedKey_BEGIN; k < ImGuiKey_NamedKey_END; ++k)
+                if (name == ImGui::GetKeyName(ImGuiKey(k))) {
+                    held = ImGuiKey(k);
+                    io.AddKeyEvent(held, true);
+                    break;
+                }
+        }
+    }
+#endif
+    ImGui::NewFrame();
+}
+
 #ifdef _WIN32
 // one frame: the scale the window's size gives, the launcher, shown
 void PaintFrame() {
@@ -7783,7 +7871,7 @@ void PaintFrame() {
     Rescale();
     ImGui_ImplDX11_NewFrame();
     ImGui_ImplWin32_NewFrame();
-    ImGui::NewFrame();
+    LauncherNewFrame(GetForegroundWindow() == g_hwnd);
     if (!g_launcher->Frame()) g_running = false;
     ImGui::Render();
     ImVec4 bg = V(kBg);
@@ -8141,7 +8229,7 @@ int main(int argc, char** argv) {
         linuxapp::g_pixel_h = uint32_t(h);
         ImGui_ImplOpenGL3_NewFrame();
         linuxapp::ImGuiNewFrame();
-        ImGui::NewFrame();
+        LauncherNewFrame(SDL_GetKeyboardFocus() == g_window);
         if (!launcher.Frame()) running = false;
         ImGui::Render();
         ImVec4 bg = V(kBg);

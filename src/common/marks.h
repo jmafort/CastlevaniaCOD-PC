@@ -37,6 +37,10 @@ public:
         while (w && w->ScrollMax.y <= 0 && (w->Flags & ImGuiWindowFlags_ChildWindow) && w->ParentWindow)
             w = w->ParentWindow;
         ids_[name] = {ImGui::GetItemID(), w, a.y, shown, a, b};
+#ifdef CV_LAUNCHER_TEST
+        if (shown && ImGui::IsItemFocused() && !ImGui::GetCurrentContext()->NavDisableHighlight)
+            Text("focus:" + name);
+#endif
         char rect[96];
         std::snprintf(rect, sizeof(rect), "[%d, %d, %d, %d]", int(a.x), int(a.y), int(b.x), int(b.y));
         frame_ += (frame_.empty() ? "" : ", ") + Quoted(name) + ": " + rect;

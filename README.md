@@ -401,6 +401,10 @@ without it.
 ## Features
 
 ### Launcher
+
+Use **LB/RB** or **L1/R1** to cycle through pages. Press **D-pad right** on a sidebar entry to enter
+that page, **A / Cross** to select a setting, and **B / Circle** to go back. On a slider, left and
+right adjust the value. The keyboard's arrow keys and **Escape** work too.
 `CastlevaniaLauncher.exe` checks your graphics (whether they have the Direct3D 12 the game draws with, as the game picks
 them: the high performance GPU first; `CV_NO_D3D12=1` shows the warning anywhere) and your game files (the USA or
 European `default.xbe` by its hash, or a disc image, each copy named by its release), adds a disc image to `assets` for
@@ -1085,6 +1089,8 @@ Each release has the licences of everything else in it in `THIRD_PARTY.txt`, and
 - [CastlevaniaCOD-PC](https://github.com/Pazzi7054/CastlevaniaCOD-PC) by Pazzi7054, the port this repository is a
   fork of.
 - [Xbox XBE Recomp](https://github.com/TGP482/XboxXBE-Recomp) by TGP482, the recompiler and runtime this is built on.
+- [Miasma of Gloom](https://github.com/illum1nerdi/Miasma-of-Gloom) by illum1nerdi for controller navigation in
+  the launcher and muted automated tests.
 - [Castlevania-COD-Recomp](https://github.com/Neguchads/Castlevania-COD-Recomp) by Neguchads, for its findings in the
   game: Hector's shadow on the 4X multisample grid, and the addresses of the camera, maps, rooms and enemies; and for
   the Brazilian Portuguese pack and its layout, which [Translations](#translations) reads, and the game's text lookup.

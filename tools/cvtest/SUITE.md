@@ -213,6 +213,7 @@ tests of an area (TESTING.md, focused runs).
 
 | Feature | Tests | Areas | What they check |
 |---|---|---|---|
+| Controller navigation | `launcher-nav` | launcher, input-pad, settings-file | The test launcher receives simulated input. Checks visible focus, page wraparound, entering and leaving settings, open lists, saved display mode, slider steps and keyboard fine adjustment. |
 | Seven languages, every page | `launcher`, `install-*` | settings-file, launcher, install-update | every letter of every phrase in its fonts (`--check-fonts`); each of the six pages opens with its controls in each language |
 | Every setting | `launcher` | settings-file, launcher, install-update | the display mode, widescreen (on the Display page since 1.15), render scale, filtering, the FPS counter, the Evo Crystal Multiplier and the button layout clicked and saved as the game reads them; Reset to defaults puts them back, the language and the release kept. The camera and mouse settings (New camera, Mouse camera, its sensitivity and smoothing) on the View page since 1.15, none of them left on Controls |
 | An older release's settings | `launcher` | settings-file, launcher, install-update | a file with no `settings_version` and `ray_tracing_quality` 2: the launcher's start sets the quality to 3 and saves the version; a quality set by hand after that kept |

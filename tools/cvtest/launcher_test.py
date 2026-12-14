@@ -379,7 +379,84 @@ def setup(release, kind, *, built_code=False):
     return root, pkg, env, link
 
 
+def navigation(build):
+    """The test launcher receives controller events through ImGui, without using the desktop's input."""
+    installed = setup(build, "launcher-nav")
+    if not installed:
+        return 2
+    root, pkg, env, _ = installed
+    shutil.copy2(build / ("CastlevaniaLauncherTest" + EXE), pkg / ("CastlevaniaLauncher" + EXE))
+    set_settings(pkg, launcher_language="en", display_mode="windowed", volume=100)
+    la = Launcher(pkg, env, root, ["--page", "files"], {"CV_TEST_PAD": "1"})
+    req = Path(str(la.state) + ".pad")
+    tmp = Path(str(req) + ".tmp")
+
+    def check(label, condition):
+        if not wait(condition, 4, 0.05):
+            state = la.read()
+            focus = [s for s in state.get("texts", []) if s.startswith("focus:")]
+            raise AssertionError(f"{label}, page {state.get('page')}, focus {focus}")
+        print("ok  ", label)
+
+    def press(key, focus=None):
+        tmp.write_text(key + "\n", encoding="utf-8")
+        os.replace(tmp, req)
+        check(key + (" -> " + focus if focus else ""),
+              lambda: not req.exists() and (not focus or "focus:" + focus in la.read().get("texts", [])))
+
+    try:
+        press("GamepadR1", "page.0")
+        press("GamepadL1", "page.7")
+        press("GamepadR1", "page.0")
+        press("GamepadR1", "page.1")
+        press("GamepadDpadRight", "mode.0")
+        press("GamepadDpadRight", "mode.1")
+        press("GamepadFaceDown")
+        check("display mode saved", lambda: settings(pkg).get("display_mode") == "borderless")
+        press("GamepadFaceRight", "page.1")
+        for n in range(2, 6):
+            press("GamepadR1", f"page.{n}")
+        press("GamepadDpadRight", "gamelanguage")
+        press("GamepadFaceDown")
+        check("language list open", lambda: la.control("gamelanguage.0"))
+        press("GamepadL1")
+        check("page stays put inside list", lambda: la.read().get("page") == 5 and la.control("gamelanguage.0"))
+        press("GamepadFaceRight", "gamelanguage")
+        press("GamepadDpadDown", "translation")
+        press("GamepadDpadDown", "volume")
+        press("GamepadFaceDown", "volume")
+        press("GamepadDpadRight", "volume")
+        check("volume steps from 100 to 104", lambda: settings(pkg).get("volume") == 104)
+        press("GamepadDpadLeft", "volume")
+        check("volume back to 100", lambda: settings(pkg).get("volume") == 100)
+        press("RightArrow", "volume")
+        check("fine adjustment", lambda: settings(pkg).get("volume") == 101)
+        for control in ("music", "effects", "fps", "pause", "lament", "devil_chart_progress"):
+            press("GamepadDpadDown", control)
+        press("Escape", "page.5")
+        press("GamepadL1", "page.4")
+        press("GamepadDpadRight", "texpack")
+        press("GamepadFaceRight", "page.4")
+        for n in range(3, -1, -1):
+            press("GamepadL1", f"page.{n}")
+        press("GamepadDpadRight", "Set up game files")
+        press("GamepadFaceDown", "Add disc image")
+        press("GamepadL1", "page.6")
+        if not la.click("key.a.0"):
+            raise AssertionError("could not begin key assignment")
+        press("GamepadR1")
+        check("page stays put while assigning a key", lambda: la.read().get("page") == 6)
+        press("GamepadFaceRight", "page.6")
+        press("GamepadR1", "page.7")
+    finally:
+        la.close()
+    shutil.rmtree(root)
+    return 0
+
+
 def main():
+    if len(sys.argv) == 3 and sys.argv[1] == "--navigation":
+        return navigation(Path(sys.argv[2]).resolve())
     args = [a for i, a in enumerate(sys.argv[1:], 1) if not a.startswith("--") and sys.argv[i - 1] != "--other"]
     if len(args) != 3:
         print(__doc__)

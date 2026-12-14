@@ -346,6 +346,7 @@ AREAS_BY_ROW = {
     "chart-specials": ("devils",), "chart-specials-eu": ("devils",),
     "title-loads": ("boot", "input-pad", "saves"), "title-endurance": ("boot", "input-pad"),
     "runner": ("runner",), "install-usa": ("install-update", "discs"), "install-eu": ("install-update", "discs"),
+    "launcher-nav": ("launcher", "input-pad", "settings-file"),
     "recomplauncher": ("install-update", "discs", "settings-file", "saves"),
     "install-eu-folder": ("install-update", "discs"), "install-eu-de": ("install-update", "discs", "language"),
     "install-ptbr": ("install-update", "translation"), "launcher-ptbr": ("launcher", "translation"), "launcher-keep": ("launcher", "settings-file"),
@@ -430,6 +431,7 @@ RELEASE_ROWS = (
     "subtitles", "dullahan-eu",
     "title-combo",  # 1.15: Back + Start back to the title in the same game, then Continue and Load (the core case)
     "quit-pad",  # issue 39: the menu's Quit game by controller, the game ended by itself with code 0 (about a minute)
+    "launcher-nav",  # desktop navigation on the test build, including controller focus and save-on-change
     "download-core",  # 1.15.1 (issue 38): a download cut once continued, a 404 said, a close during a stall not waited
     "install-usa", "install-eu", "recomplauncher", "update", "launcher", "discs")
 
@@ -1326,6 +1328,8 @@ def tests():
         {"name": "download-core", "cmd": [str(HERE / "download_test.py"), str(pkg or dev_build()), "--only",
                                           "cut-once,reset-once,404,redirect-host-cut,window-close,unpack-layout,"
                                           "unpack-climb"], "needs": []},
+        {"name": "launcher-nav", "cmd": [str(HERE / "launcher_test.py"), "--navigation", str(dev_build())],
+         "needs": []},
         {"name": "launcher", "cmd": [str(HERE / "launcher_test.py"), pkgs, str(d.get("usa", "")), str(d.get("eu", ""))]
          + (["--other", str(d["other"])] if "other" in d else []),
          "quick": True, "needs": ["package", "usa", "eu"]},
