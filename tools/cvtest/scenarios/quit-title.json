@@ -1,7 +1,7 @@
 {
   "name": "quit-title",
   "clean_exit": true,
-  "settings": {"width": 1280, "height": 720},
+  "settings": {"width": 1280, "height": 720, "launcher_language": "pt-BR"},
   "note": "Quit is separate from the original title choices. Both directions wrap through Quit, opening it never confirms the default No, B and No restore the cursor, and only explicit Yes closes the game. No settings or save files should change.",
   "steps": [
     {"until": "ui.screen == 'title' and ui.title.live == 1 and frame >= 640", "poll": "10f:wait", "timeout": 120,
@@ -12,7 +12,9 @@
     {"press": "0f:down:4f,20f:wait:10f", "expect": ["ui.title.cursor == 0", "'native.focus' not in menu_texts"]},
     {"press": "0f:up:4f,20f:wait:10f", "expect": ["'native.focus' in menu_texts"]},
     {"press": "0f:start:25f,32f:wait:10f", "shot": "asked",
-     "expect": ["'native.ask' in menu_controls", "'native.focus.no' in menu_texts", "ui.screen == 'title'"]},
+     "expect": ["'native.ask' in menu_controls", "'native.focus.no' in menu_texts", "ui.screen == 'title'",
+                "('Sair' if translation.active else {1:'Quit',3:'Beenden',4:'Quitter',5:'Salir',6:'Esci'}[settings.game_language or 1] if release == 'eu' else 'Quit') in menu_texts",
+                "('Sair do jogo?' if translation.active else {1:'Quit the game?',3:'Spiel beenden?',4:'Quitter le jeu ?',5:'¿Salir del juego?',6:'Uscire dal gioco?'}[settings.game_language or 1] if release == 'eu' else 'Quit the game?') in menu_texts"]},
     {"press": "0f:a:5f,22f:wait:8f", "expect": ["'native.ask' not in menu_controls", "'native.focus' in menu_texts"]},
     {"press": "0f:a:5f,22f:wait:8f", "expect": ["'native.focus.no' in menu_texts"]},
     {"press": "0f:left:5f,22f:wait:8f", "expect": ["'native.focus.yes' in menu_texts"]},

@@ -213,8 +213,8 @@ tests of an area (TESTING.md, focused runs).
 
 - `quit-title`, `quit-title-eu` and `quit-title-ptbr` wrap through Quit in both directions and check that Start
   held on the entry cannot answer its question. No and B return to the selection. Explicit Yes exits cleanly.
-- `quit-languages` changes the launcher language with the question open, checking the title label, its position,
-  the translated question and the default selection in all seven languages.
+- `quit-languages` switches through all seven launcher languages while the English game's question is open.
+  The label, question and answers stay in English. The EU and PT-BR cases check the game's own language.
 - `quit-sound` simulates an unlocked Sound Select in an isolated US test game. The fourth line still opens
   Sound Select and the fifth asks for confirmation to quit.
 - `quit-pause` and `quit-pause-eu` navigate to the ninth row, cancel, resume play, reopen the pause menu and

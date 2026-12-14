@@ -443,6 +443,8 @@ with (a missing one shows as ?) and says which are missing; `install.py` runs it
 ### Quitting from the game
 
 Choose **Quit** at the bottom of the title menu or the pause menu on either disc release.
+The entry and its confirmation follow the game language. They use **Sair** when the Brazilian Portuguese
+translation is active. Changing the launcher language alone leaves them in the game's language.
 Press **Up** from the first entry to reach it directly. An unlocked **Sound Select** stays available above Quit.
 The confirmation starts on **No**. Move left to **Yes** and press **A** to exit, or press **B** to go back.
 With the default keyboard controls, use **W** to move up, **A** to move left, **Space** to confirm and **L** to cancel.

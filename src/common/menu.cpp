@@ -1410,8 +1410,8 @@ void PlayMouse() {
 
 bool MenuOpen() { return g_open; }
 
-// The cursor and backdrop are retail sprites. Text is drawn at output resolution, in the
-// release's language, using the launcher's words for languages the disc doesn't provide.
+// The cursor and backdrop are retail sprites. Match the running game's text, even
+// when the launcher and the F10 settings menu use a different language.
 namespace native_quit {
 namespace {
 enum class Question { Off, No, Yes, Drain, Close };
@@ -1437,7 +1437,7 @@ int Language() {
         }
     }
     if (TranslationActive() && g_translation == "PTBR-PS2") return words::kPt;
-    return words::Current();
+    return words::kEn;
 }
 }  // namespace
 
