@@ -104,6 +104,8 @@ void RequestTitleReturn();          // keyboard.cpp: and its Yes asks Back and S
 bool TitleReturnPossible();         // keyboard.cpp: in play, where that return does something
 extern bool g_mouse_camera;         // keyboard.cpp: the mouse turns the camera, its buttons press
 extern uint32_t g_mouse_sensitivity;  // keyboard.cpp: percent of its turn at first
+extern uint32_t g_camera_framing;
+extern bool g_lock_tilt;
 extern bool g_new_camera;          // game/camera.cpp: the experimental play camera
 extern uint32_t g_mouse_smoothing;  // game/camera.cpp: the mouse turn's smoothing, 0 to 100
 extern bool g_texture_pack;         // texpack.cpp: an HD texture pack's pictures drawn
@@ -832,15 +834,20 @@ void ViewTab(bool& save) {
         Row(T("Invert camera up / down"), T("The right stick and the camera's keys move the camera the other way up and "
                                             "down."));
         save |= Check("##invy", &g_invert_camera_y);
-        Row(T("New camera (experimental)"), T("Experimental: it is new and may still misbehave in places. Turn it off if "
-                                              "the camera does something odd. Near a wall this camera moves closer to "
-                                              "Hector so you can keep turning, where the game's own is held by the "
-                                              "wall, and Hector fades when he blocks the view. The lock-on camera is "
-                                              "not changed."),
-            true);
+        Row(T("Lower Hector in frame"), T("Show more of the room above Hector. At 0% the framing stays unchanged. Try 10% with a wider field of view."));
+        int framing = int(std::min(g_camera_framing, 20u));
+        if (SliderI("##framing", &framing, 0, 20, "%d%%", ImGuiSliderFlags_AlwaysClamp)) {
+            g_camera_framing = uint32_t(framing);
+            save = true;
+        }
+        Row(T("New camera (experimental)"), T("Near walls, the camera moves closer and Hector fades if he blocks the view. This also works during lock-on. Turn it off to restore the original camera."), true);
         save |= Check("##newcam", &g_new_camera);
         Note(T("Experimental"), {1.0f, 0.65f, 0.25f, 1});
         Track();
+        ImGui::BeginDisabled(!g_new_camera);
+        Row(T("Lock-on tilt"), T("Use the right stick or mouse to look higher or lower while locked on. Unlock to reset the angle. Requires New camera."));
+        save |= Check("##locktilt", &g_lock_tilt);
+        ImGui::EndDisabled();
         ImGui::EndTable();
     }
     if (Section(T("MOUSE"), "mouse")) {
@@ -1122,7 +1129,9 @@ void Defaults() {
     g_title_combo = false;
     g_mouse_camera = false;
     g_mouse_sensitivity = 100;
+    g_camera_framing = 0;
     g_new_camera = false;
+    g_lock_tilt = false;
     g_mouse_smoothing = 0;
     g_menu_spread = true;
     g_hd_movies = true;

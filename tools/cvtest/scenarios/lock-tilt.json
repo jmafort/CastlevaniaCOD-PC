@@ -1,0 +1,38 @@
+{
+  "name": "lock-tilt",
+  "after": "title-continue.json",
+  "save": "first-save",
+  "settings": {
+    "width": 1280,
+    "height": 720,
+    "new_camera": true,
+    "mouse_camera": true,
+    "lock_tilt": true,
+    "fov": 150,
+    "camera_framing": 10
+  },
+  "note": "Issue 10. Lock onto a distant knight so the dedicated camera is active, then exercise both tilt limits and mouse input while the knights approach. The wall and floor must shorten the arm, the stick must leave the target alone and releasing the lock resets the tilt.",
+  "steps": [
+    {"until": "player.active and not loading and not modal and not cutscene", "timeout": 60, "poll": "10f:wait", "stable": 2, "shot": "start"},
+    {"press": "0:warp=5.12,10f:wait:20f"},
+    {"until": "room == 12 and player.active and not loading and not cutscene", "timeout": 30, "poll_by": [["cutscene", "0:start,45f:wait"],["menu", "0:b,30f:wait"]]},
+    {"press": "0:walk=-23000/-2000/120:4000", "shot": "at-door"},
+    {"until": "room == 12 and len(enemies) >= 2 and enemies[0].dist < 2450", "poll": "0:heal,10f:wait", "timeout": 18, "shot": "knight"},
+    {"press": "0:heal,0f:black:5f,5f:wait:30f", "shot": "locked",
+     "expect": ["lock != 0", "boom.locked and boom.on and boom.fade", "boom.tilt == 0"]},
+    {"press": "0f:wait:20f", "shot": "follow",
+     "expect": ["boom.locked", "boom.frame_casts >= 10", "lock == prev.lock"]},
+    {"press": "0:heal,0f:rs=0/-0.95:40f", "shot": "rise",
+     "expect": ["lock == prev.lock", "boom.locked and boom.fade", "0.42 < boom.tilt < 0.44", "camera.angles[0] < -0.2 and abs(camera.angles[0] + boom.pitch) < 0.005",
+                "boom.hit and 500 < boom.length < boom.wanted"]},
+    {"press": "0:heal,0f:rs=0/0.95:40f", "shot": "drop",
+     "expect": ["lock == prev.lock", "-0.36 < boom.tilt < -0.33", "0.70 < camera.angles[0] - prev.camera.angles[0] < 0.88",
+                "abs(camera.angles[0] + boom.pitch) < 0.005"]},
+    {"press": "0:heal,0f:mouse=0/-7:20f,20f:wait:25f", "shot": "mouse",
+     "expect": ["lock == prev.lock", "-0.09 < boom.tilt < -0.02", "boom.locked"]},
+    {"press": "0:heal,0f:wheel=1:1f,1f:wait:34f", "shot": "changed",
+     "expect": ["lock and lock != prev.lock", "boom.tilt == 0", "boom.locked"]},
+    {"press": "0:heal,0f:black:5f,5f:wait:60f", "shot": "free",
+     "expect": ["lock == 0", "not boom.locked and boom.tilt == 0", "player.active"]}
+  ]
+}

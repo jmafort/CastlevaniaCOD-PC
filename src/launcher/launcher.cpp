@@ -4643,6 +4643,8 @@ struct Settings {
     bool skeleton_no_exp = false;       // level 1 Skeletons give no EXP (hooks.cpp)
     bool ps2_stick = true;              // the sticks as the PS2 read them (hooks.cpp)
     bool invert_camera_x = false, invert_camera_y = false;  // the camera stick the other way (keyboard.cpp)
+    uint32_t camera_framing = 0;
+    bool lock_tilt = false;
     bool new_camera = false;       // the experimental play camera (game/camera.cpp)
     uint32_t sprint = 0;                // Hector's sprint, percent of his walk: 0 off, 125, 150, 200 (keyboard.cpp)
     bool sprint_stays = false;          // the sprint on through his stops, until the next click (keyboard.cpp)
@@ -4736,6 +4738,8 @@ struct Settings {
         invert_camera_x = rest["invert_camera_x"].value_or(invert_camera_x);
         invert_camera_y = rest["invert_camera_y"].value_or(invert_camera_y);
         new_camera = rest["new_camera"].value_or(new_camera);
+        lock_tilt = rest["lock_tilt"].value_or(lock_tilt);
+        camera_framing = uint32_t(std::clamp<int64_t>(rest["camera_framing"].value_or(int64_t(camera_framing)), 0, 20));
         sprint = rest["sprint"].value_or(sprint);
         if (sprint != 125 && sprint != 150 && sprint != 200) sprint = 0;
         sprint_stays = rest["sprint_stays"].value_or(sprint_stays);
@@ -4825,6 +4829,8 @@ struct Settings {
         rest.insert_or_assign("invert_camera_x", invert_camera_x);
         rest.insert_or_assign("invert_camera_y", invert_camera_y);
         rest.insert_or_assign("new_camera", new_camera);
+        rest.insert_or_assign("lock_tilt", lock_tilt);
+        rest.insert_or_assign("camera_framing", int64_t(camera_framing));
         rest.insert_or_assign("sprint", int64_t(sprint));
         rest.insert_or_assign("sprint_stays", sprint_stays);
         rest.insert_or_assign("speed_up", int64_t(speed_up));
@@ -6275,6 +6281,7 @@ private:
                std::to_string(s.lament_save) + std::to_string(s.devil_chart_progress) + std::to_string(s.evo_crystals) + std::to_string(s.skeleton_no_exp) + "|" + s.gpu + "|" + s.language + "|" + std::to_string(s.game_language) +
                "|" + s.translation + std::to_string(s.translation_dub) +
                "|" + std::to_string(s.ps2_stick) + std::to_string(s.invert_camera_x) + std::to_string(s.invert_camera_y) +
+               std::to_string(s.camera_framing) + "," + std::to_string(s.lock_tilt) + "," +
                std::to_string(s.new_camera) + "|" + std::to_string(s.sprint) + std::to_string(s.sprint_stays) +
                std::to_string(s.speed_up) + std::to_string(s.title_combo) + "|" +
                std::to_string(s.hud_edges) + "|" + std::to_string(s.fov) + "|" + std::to_string(s.draw_distance) + "|" +
@@ -7189,14 +7196,18 @@ private:
                                                      "and down."));
         ToggleRight("invy", settings_.invert_camera_y);
         EndSetting();
-        BeginSetting(T("New camera (experimental)"), T("Experimental: it is new and may still misbehave in places. "
-                                                       "Turn it off if the camera does something odd. Near a wall this "
-                                                       "camera moves closer to Hector so you can keep turning, where "
-                                                       "the game's own is held by the wall, and Hector fades when he "
-                                                       "blocks the view. The lock-on camera is not changed."));
+        BeginSetting(T("Lower Hector in frame"), T("Show more of the room above Hector. At 0% the framing stays unchanged. Try 10% with a wider field of view."));
+        Slider("framing", settings_.camera_framing, 0, 20, std::to_string(settings_.camera_framing) + "%");
+        EndSetting();
+        BeginSetting(T("New camera (experimental)"), T("Near walls, the camera moves closer and Hector fades if he blocks the view. This also works during lock-on. Turn it off to restore the original camera."));
         ToggleRight("newcam", settings_.new_camera);
         ControlNote(kAmber, T("Experimental"));
         EndSetting();
+        BeginOff(!settings_.new_camera);
+        BeginSetting(T("Lock-on tilt"), T("Use the right stick or mouse to look higher or lower while locked on. Unlock to reset the angle. Requires New camera."));
+        ToggleRight("locktilt", settings_.lock_tilt);
+        EndSetting();
+        EndOff();
         EndCard();
 
         Section(T("MOUSE"));

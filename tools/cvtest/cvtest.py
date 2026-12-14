@@ -2518,6 +2518,7 @@ GAME_DEFAULTS = {"render_percent": 100, "anisotropic_filtering": 0, "vsync": Tru
                  "antialiasing": 0, "upscaling": 0, "sharpening": 30, "ambient_occlusion": 0, "sprint": 0,
                  "speed_up": 2, "button_layout": 0, "sprint_stays": False, "title_combo": False, "mouse_camera": False,
                  "mouse_sensitivity": 100, "new_camera": False, "mouse_smoothing": 0, "volume": 100,
+                 "camera_framing": 0, "lock_tilt": False,
                  "music_volume": 100, "effects_volume": 100, "ray_tracing": 0, "evo_crystals": 1, "devil_chart_progress": False,
                  "skeleton_no_exp": False,
                  "boom_fade": True, "boom_weapon_fade": True}

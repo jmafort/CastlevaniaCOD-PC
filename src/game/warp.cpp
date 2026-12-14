@@ -16,7 +16,6 @@
 #include "cpu/x86_ops.h"
 #include "kernel/memory.h"
 
-X86_EXTERN_FUNC(CV_ORIGINAL(CV_CAMERA_UPDATE));
 X86_EXTERN_FUNC(CV_ORIGINAL(CV_SCENE_FREE));
 X86_EXTERN_FUNC(CV_ORIGINAL(CV_SET_ROOM));
 X86_EXTERN_FUNC(CV_ORIGINAL(CV_SET_FLAG));
@@ -26,7 +25,7 @@ void ViewFrame(uint8_t* base);  // view.cpp: the field of view, draw distance an
 void SprintFrame(uint8_t* base);  // hooks.cpp: Hector's motions at their own pace when he is not sprinting
 void MouseCameraFrame();          // keyboard.cpp: the mouse's turn of the play camera
 void TraceCameraView(uint32_t cam, const uint8_t* base);
-void BoomCameraFrame(X86Context& ctx, uint8_t* base, bool warping);  // camera.cpp: the play camera put on its boom
+void BuildCameraView(X86Context& ctx, uint8_t* base, bool warping);  // camera.cpp
 
 namespace {
 
@@ -72,9 +71,8 @@ X86_FUNC(CV_HOOK(CV_CAMERA_UPDATE)) {
         g_warp = 0;
         LOGR("warp: sent to map %u room %u entry %u", map, room, entry);
     }
-    BoomCameraFrame(ctx, base, w != 0);
     uint32_t cam;
     std::memcpy(&cam, base + ctx.esp + 4, sizeof(cam));
-    CV_ORIGINAL(CV_CAMERA_UPDATE)(ctx, base);
+    BuildCameraView(ctx, base, w != 0);
     TraceCameraView(cam, base);
 }

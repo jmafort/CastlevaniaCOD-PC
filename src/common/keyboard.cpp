@@ -145,6 +145,9 @@ void PokeGuest(uint32_t va, uint32_t value);     // telemetry.cpp
 void PokeDevil(uint32_t id, uint32_t offset, int32_t value);  // telemetry.cpp
 void TextFill(uint32_t id, uint32_t name);       // translation.cpp
 bool PlayCameraFree();                           // telemetry.cpp: the play camera up, nothing over it
+bool CaptureLockTilt();
+void LockMousePitch(float rise);
+void LockStickPitch(int16_t vertical);
 bool TurnPlayCamera(float heading, float pitch); // telemetry.cpp: the play camera turned by the mouse
 void CopyGuest(uint32_t to, uint32_t from, uint32_t bytes);
 void MenuClick(const std::string& name);         // menu.cpp
@@ -1268,6 +1271,11 @@ void MouseCamera(input::Pad& p, bool menu) {
     float turn = dx * k * kRadians, rise = -dy * k * kRadians;
     if (g_invert_camera_x) turn = -turn;
     if (g_invert_camera_y) rise = -rise;
+    if (CaptureLockTilt()) {
+        LockMousePitch(rise);
+        dy = rise = 0;
+        up = {};
+    }
     if (PlayCameraFree()) {
         across = up = {};
         if (turn != 0 || rise != 0) {
@@ -1450,6 +1458,14 @@ void KeyboardPad(int port, input::Pad& p) {
     // the camera turned the other way for a push of the right stick: a controller's, the keyboard's arrows and a test's
     if (g_invert_camera_x) p.rx = Flip(p.rx);
     if (g_invert_camera_y) p.ry = Flip(p.ry);
+    // A vertical push would otherwise leave the two-subject camera. Horizontal input,
+    // the wheel and the target buttons keep their ordinary behavior.
+    if (CaptureLockTilt()) {
+        LockStickPitch(p.ry);
+        p.ry = 0;
+    } else {
+        LockStickPitch(0);
+    }
     TelemetryFrame(p);  // the pad as the game gets it, for recorded routes
 }
 

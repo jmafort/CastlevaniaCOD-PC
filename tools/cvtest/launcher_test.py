@@ -183,6 +183,13 @@ class Launcher:
         os.replace(tmp, req)
         return bool(wait(lambda: not req.exists(), 5))
 
+    def focus_slider(self, name):
+        """Activate a slider to scroll it into view, then take its visible position for click_at."""
+        if not self.click(name):
+            return None
+        time.sleep(0.25)
+        return self.control(name)
+
     def click_until(self, name, done, tries=3):
         """a click until done(), up to tries times (a list the click opened may close by itself first: on Windows
         ImGui closes one when its window loses the focus)"""
@@ -740,16 +747,25 @@ def main():
     la = Launcher(pkg, env, out, ["--page", "view"])
     if not la.set_by_click("newcam", lambda: settings(pkg).get("new_camera") is True):
         errors.append(f"New camera clicked: new_camera saved as {settings(pkg).get('new_camera')}")
+    if not la.set_by_click("locktilt", lambda: settings(pkg).get("lock_tilt") is True):
+        errors.append(f"Lock-on tilt clicked: saved as {settings(pkg).get('lock_tilt')}")
+    rect = la.focus_slider("framing")
+    if not rect:
+        errors.append("framing: not on the View page")
+    else:
+        click_at(la.win, rect, 0.5)
+        if not wait(lambda: 9 <= (settings(pkg).get("camera_framing") or 0) <= 11, 4):
+            errors.append(f"framing at midpoint: saved as {settings(pkg).get('camera_framing')}")
     if not la.set_by_click("mousecam", lambda: settings(pkg).get("mouse_camera") is True):
         errors.append(f"Mouse camera clicked: mouse_camera saved as {settings(pkg).get('mouse_camera')}")
-    rect = la.control("mousesens")
+    rect = la.focus_slider("mousesens")
     if not rect:
         errors.append("mousesens: not on the View page")
     else:
         click_at(la.win, rect, 0.75)  # 10 + 0.75 * 490: about 377
         if not wait(lambda: 350 <= (settings(pkg).get("mouse_sensitivity") or 0) <= 400, 4):
             errors.append(f"mousesens clicked three quarters along: saved as {settings(pkg).get('mouse_sensitivity')}")
-    rect = la.control("mousesmooth")
+    rect = la.focus_slider("mousesmooth")
     if not rect:
         errors.append("mousesmooth: not on the View page")
     else:
@@ -759,7 +775,9 @@ def main():
     la.shot("view-camera-mouse")
     la.close()
     la = Launcher(pkg, env, out, ["--page", "controls"])
-    for moved in ("newcam", "invx", "mousecam", "mousesens", "mousesmooth"):
+    if settings(pkg).get("lock_tilt") is not True or not 9 <= (settings(pkg).get("camera_framing") or 0) <= 11:
+        errors.append("reopening the launcher lost the camera settings")
+    for moved in ("newcam", "framing", "locktilt", "invx", "mousecam", "mousesens", "mousesmooth"):
         if la.control(moved, 1):
             errors.append(f"{moved} still on the Controls page")
     # the ability's second key, none at first: clicked, then the middle button clicked on it takes it (4), and the

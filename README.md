@@ -759,9 +759,16 @@ Supports Xbox, PlayStation and Switch controllers, with hot plugging and rumble.
   stick points, from a slow walk up (the in-game menu's Controls page; `ps2_stick = false` for the Xbox's).
 - **Invert Camera** - Left / right and up / down apart: the right stick (and the camera's keys, and the mouse) move
   the camera the other way (the launcher's or the in-game menu's View page; `invert_camera_x`, `invert_camera_y`).
-- **New Camera (experimental)** (`new_camera = false`) - Experimental and off by default. Turn it off if the
-  camera does something odd. Near walls it moves closer to Hector so you can keep turning. Hector and his weapon
-  fade when they block the view. The game's own lock-on camera is used either way.
+- **Lower Hector in frame** (`camera_framing = 0`) moves Hector down by up to 20% of the picture height.
+  Try 10% with a wider field of view to see more of the room above him. This works with either camera.
+  Zero keeps the original framing. Menus and story scenes keep their own views.
+- **New camera (experimental)** (`new_camera = false`) moves closer near walls so you can keep turning.
+  Hector and his weapon fade when they block the view. The camera also checks for walls during lock-on
+  and keeps its heading during impact shake. Leave this off for the game's original camera.
+- **Lock-on tilt** (`lock_tilt = false`) requires **New camera**. Move the right stick, camera keys or mouse
+  vertically to look up to 25° higher or 20° lower while targeting an enemy. The camera stops descending
+  near the floor so you can keep looking up. Switching targets or releasing lock-on resets the tilt.
+  All three settings are on the **View** page in the launcher and the in-game menu.
 - **Rumble** - As on the PS2: the game drives a PS2 controller's two motors, the large one at 256 speeds and the
   small one on or off. The Xbox release made both of the controller's motors one value from either, so the small
   motor's "on" (1 of 255) that the game sends right after the large one's speed left nearly nothing; on the console
@@ -857,8 +864,9 @@ launcher's Controls page, click a key, then click the mouse button to use on tha
 nothing.
 
 The wheel changes the enemy locked on (since 1.14.0): a notch up or down goes to the next one, as the game's Change
-lock-on button does (the game has the one button for it, so both ways go to the next). While locked on, the camera is
-the game's lock-on camera, which looks at the enemy by itself: the mouse then moves it as the right stick would.
+lock-on button does (the game has the one button for it, so both ways go to the next). The game tracks the enemy.
+With **New camera** and **Lock-on tilt** enabled, move the mouse up or down to change the viewing angle while
+keeping the selected target.
 
 ### Miscellaneous
 - **Boot Splash** - Place a `splash.png` (or `.bmp`) beside the exe to display a splash screen at launch.

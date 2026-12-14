@@ -281,6 +281,7 @@ AREAS_BY_SCENARIO = {
     "boom-ramp-framing": ("camera",), "boom-ramp-framing-eu": ("camera",),
     "boom-stair-edge": ("camera",), "boom-ramp-entry": ("camera",),
     "boom-save-stairs": ("camera",),
+    "camera-framing": ("camera", "view"), "lock-tilt": ("camera", "lockon", "input-pad", "input-keys-mouse"),
     "boom-fade": ("camera",), "sprint": ("input-pad",), "sprint-stays": ("input-pad",),
     "sprint-keys": ("input-keys-mouse",), "speed": ("speed", "input-pad", "hud"),
     "speed-keys": ("speed", "input-keys-mouse"), "speed-door": ("speed",), "door-arrows": ("view",),
@@ -435,7 +436,7 @@ RELEASE_ROWS = (
     "widescreen-eu", "rooms-eu",  # SESSIONS eu
     "wide-1610", "wide-ultra", "lockon",  # SESSIONS wide, without the Executioner's widescreen
     "save-usa", "load-save-eu", "slot-layout", "translation", "lockon-ptbr", "lockon-eu-es", "pause-bars", "status-names-es",
-    "subtitles", "dullahan-eu",
+    "camera-framing", "lock-tilt", "lockon-new", "subtitles", "dullahan-eu",
     "title-combo",  # 1.15: Back + Start back to the title in the same game, then Continue and Load (the core case)
     "quit-pad",  # issue 39: the menu's Quit game by controller, the game ended by itself with code 0 (about a minute)
     "quit-title", "quit-pause-eu", "quit-sound",
@@ -1009,6 +1010,10 @@ def tests():
         scenario("boom-cave-slope"),
         scenario("boom-stair-edge"),
         scenario("boom-save-stairs", needs=["save:user1118"]),
+        scenario("camera-framing"),
+        scenario("camera-framing", *eu, "--set", "game_language=5", test="camera-framing-eu", needs=["eu"]),
+        scenario("lock-tilt"),
+        scenario("lock-tilt", *eu, "--set", "game_language=5", test="lock-tilt-eu", needs=["eu"]),
         scenario("boom-ramp-entry"),
         scenario("boom-ramp-framing"),
         scenario("boom-ramp-framing", *eu, test="boom-ramp-framing-eu"),

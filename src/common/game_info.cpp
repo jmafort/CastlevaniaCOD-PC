@@ -51,6 +51,8 @@ extern uint32_t g_speed_up;                   // keyboard.cpp
 extern bool g_title_combo;                    // keyboard.cpp
 extern bool g_mouse_camera;                   // keyboard.cpp
 extern uint32_t g_mouse_sensitivity;          // keyboard.cpp
+extern uint32_t g_camera_framing;
+extern bool g_lock_tilt;
 extern bool g_new_camera;                     // game/camera.cpp: the experimental play camera
 extern uint32_t g_mouse_smoothing;            // game/camera.cpp: the mouse's turn eased, 0 to 100
 extern bool g_hd_movies;                      // movies.cpp
@@ -164,6 +166,8 @@ const app::GameInfo app::kGame = {
                 {"mouse_camera", &g_mouse_camera, nullptr},
                 {"mouse_sensitivity", nullptr, &g_mouse_sensitivity},
                 {"new_camera", &g_new_camera, nullptr},
+                {"lock_tilt", &g_lock_tilt, nullptr},
+                {"camera_framing", nullptr, &g_camera_framing},
                 {"mouse_smoothing", nullptr, &g_mouse_smoothing},
                 {"hd_movies", &g_hd_movies, nullptr},
                 {"movie_full_brightness", &g_movie_full_brightness, nullptr},

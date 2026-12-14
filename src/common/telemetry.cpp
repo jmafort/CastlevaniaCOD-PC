@@ -358,6 +358,18 @@ uint32_t PlayCamera() {
 
 bool PlayCameraFree() { return PlayCamera() != 0; }
 
+// Hector's record holds the current lock-on actor at +0x90 + 0x24.
+static bool ReadLockTarget(uint32_t& target) {
+    uint32_t player, record;
+    return Read(cv::kPlayer, player) && player && Read(player, record) && record < 128 &&
+           Read(cv::kRecords + record * 0x1210 + 0xB4, target);
+}
+
+uint32_t CameraLockTarget() {
+    uint32_t target;
+    return ReadLockTarget(target) ? target : 0;
+}
+
 // an angle as the play camera keeps one: 0 or a normal number, of some turns at most. A pointer or a count read as a
 // float is a denormal one (its exponent 0), and is never written over. Not held to one turn: the game does not keep
 // the heading within one
@@ -525,10 +537,8 @@ std::string GameStateJson() {
     // the enemy locked on, its actor as in "enemies"; 0 none. Hector's record has his lock-on at +0x90 (the game's
     // getters at sub_00333AE0 on) and its target at +0x24 there (sub_0032D320), found here: it took a knight of room
     // 5.12 at Lock-On ON/OFF, the other at Change Lock-On, 0 at Lock-On ON/OFF again
-    uint32_t h = 0, record = 0, lock = 0;
-    if (Read(cv::kPlayer, h) && h && Read(h, record) && record < 128 &&
-        Read(cv::kRecords + record * 0x1210 + 0xB4, lock))
-        j.Int("lock", lock);
+    uint32_t lock;
+    if (ReadLockTarget(lock)) j.Int("lock", lock);
     Camera(j);
     // the play camera's boom (game/camera.cpp): its length wanted and as tested, the angles shown and wanted
     j.Raw("boom", BoomJson());

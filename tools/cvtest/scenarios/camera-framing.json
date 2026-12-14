@@ -1,0 +1,29 @@
+{
+  "name": "camera-framing",
+  "after": "title-continue.json",
+  "save": "first-save",
+  "settings": {
+    "width": 1280,
+    "height": 720,
+    "fov": 150,
+    "new_camera": false
+  },
+  "note": "Issue 44. A wider field of view with both cameras. Read the pitch from the matrix builder, check the world picture moves by the requested fraction, and check that the pause screen and the native tracking pose stay unchanged.",
+  "steps": [
+    {"until": "player.active and not loading and not modal and not cutscene", "timeout": 60, "poll": "10f:wait", "stable": 2, "shot": "start"},
+    {"press": "0f:wait:70f", "shot": "base",
+     "expect": ["not boom.on", "boom.framing == 0"]},
+    {"press": "0:set=camera_framing=10,0f:wait:20f", "shot": "ten",
+     "expect": ["0.077 < boom.framing < 0.087", "abs(camera.angles[0] - shots['base'].state.camera.angles[0] + boom.framing) < 0.003", "camera.target == shots['base'].state.camera.target", "view.fov == shots['base'].state.view.fov"]},
+    {"press": "0:set=camera_framing=20,0f:wait:20f", "shot": "max",
+     "expect": ["0.155 < boom.framing < 0.17", "abs(camera.angles[0] - shots['base'].state.camera.angles[0] + boom.framing) < 0.003"]},
+    {"press": "0f:start:5f,5f:wait:45f", "shot": "menu",
+     "expect": ["menu", "boom.framing == 0", "not boom.on"]},
+    {"press": "0f:b:5f,5f:wait:40f", "shot": "resume",
+     "expect": ["not menu", "abs(boom.framing - shots['max'].state.boom.framing) < 0.001"]},
+    {"press": "0:set=new_camera=1,0f:wait:40f", "shot": "newcam",
+     "expect": ["boom.on", "abs(camera.angles[0] - shots['max'].state.camera.angles[0]) < 0.01"]},
+    {"press": "0:set=camera_framing=0,0f:wait:20f", "shot": "original",
+     "expect": ["boom.on", "boom.framing == 0", "abs(camera.angles[0] - shots['base'].state.camera.angles[0]) < 0.01"]}
+  ]
+}

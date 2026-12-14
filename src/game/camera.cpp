@@ -41,8 +41,12 @@ bool PlayerPose(float pos[3], float& yaw);  // telemetry.cpp: Hector's position 
 std::atomic<bool> g_test_boom_fade{true}, g_test_weapon_fade{true};
 std::atomic<uint32_t> g_mouse_input_frame{0};
 bool g_new_camera = false;        // opt in to the experimental play camera
+uint32_t g_camera_framing = 0;  // downward shift as a percentage of picture height
+bool g_lock_tilt = false;
 uint32_t g_mouse_smoothing = 0;   // mouse easing (0 raw, 50 = 75 ms, 100 = 200 ms)
 
+uint32_t CameraLockTarget();
+X86_EXTERN_FUNC(CV_ORIGINAL(CV_CAMERA_UPDATE));
 int RoomId();
 bool PauseMenuUp();
 bool ModalUp();
@@ -136,6 +140,16 @@ bool Story(const uint8_t* base) {
            Get<uint32_t>(base, cv::kChangeWait) != 0;
 }
 
+std::atomic<bool> g_capture_tilt{false};
+std::atomic<int16_t> g_tilt_stick{0};
+std::atomic<float> g_tilt_mouse{0};
+
+struct Tilt {
+    float angle = 0;
+    int room = -1;
+    uint32_t target = 0;
+} g_tilt;
+
 struct Boom {
     bool placed = false;    // the last camera update's hook put the camera on the boom
     bool allowed = false, busy = false;
@@ -164,6 +178,8 @@ struct Boom {
 // Telemetry reads a copy under the report lock.
 struct Report {
     bool on = false, hit = false, fade = false;
+    bool locked = false;
+    float framing = 0, tilt = 0;
     float wanted = 0, length = 0, heading = 0, pitch = 0, want_heading = 0, want_pitch = 0;
     Vec anchor, eye;
     float mouse_ms = 0;
@@ -366,9 +382,12 @@ void BoomMouse(float turn, float rise) {
 static bool Place(X86Context& ctx, uint8_t* base, uint32_t cam, bool tick) {
     Boom& b = g_boom;
     if (b.busy || !StackReady(ctx, base)) return false;
-    // The native matrix builder adds these offsets after the ordinary eye and look.
-    // Preserve native camera shake until both offsets return to zero.
-    if (Length(GetVec(base, cam + 0x50)) != 0 || Length(GetVec(base, cam + 0x60)) != 0) return false;
+    // During a locked final attack the matrix builder adds the impact shake
+    // (+0x60) after placing the camera. Keep solving the arm underneath it.
+    // Yielding placement to retail even for one hit can turn the heading into
+    // a wall's normal, leaving the camera side-on after the shake ends.
+    if (Length(GetVec(base, cam + 0x50)) != 0 ||
+        (Length(GetVec(base, cam + 0x60)) != 0 && !CameraLockTarget())) return false;
     b.busy = true;
     struct Unlock { ~Unlock() { g_boom.busy = false; } } unlock;
     float mouse_turn = b.mouse_turn, mouse_rise = b.mouse_rise;
@@ -598,11 +617,12 @@ std::string BoomJson() {
         std::lock_guard lock(g_report_m);
         r = g_report;
     }
-    char b[832];
+    char b[1024];
     std::snprintf(b, sizeof(b),
-                  "{\"on\":%s,\"hit\":%s,\"wanted\":%.1f,\"length\":%.1f,\"heading\":%.4f,\"pitch\":%.4f,"
+                  "{\"locked\":%s,\"framing\":%.4f,\"tilt\":%.4f,\"on\":%s,\"hit\":%s,\"wanted\":%.1f,\"length\":%.1f,\"heading\":%.4f,\"pitch\":%.4f,"
                   "\"want_heading\":%.4f,\"want_pitch\":%.4f,\"anchor\":[%.1f,%.1f,%.1f],\"eye\":[%.1f,%.1f,%.1f],"
                   "\"frames\":%u,\"hits\":%u,\"snaps\":%u,\"casts\":%u,\"fade\":%s,\"at\":%u,\"tested\":%.1f,\"frame_casts\":%u,\"view\":%u,\"input_view\":%u,\"input_frame\":%u,\"placed_frame\":%u,\"query_us\":%.1f,\"mouse_ms\":%.2f}",
+                  r.locked ? "true" : "false", r.framing, r.tilt,
                   r.on ? "true" : "false", r.hit ? "true" : "false", r.wanted, r.length, r.heading, r.pitch,
                   r.want_heading, r.want_pitch, r.anchor.x, r.anchor.y, r.anchor.z, r.eye.x, r.eye.y, r.eye.z,
                   r.frames, r.hits, r.snaps, r.casts, r.fade ? "true" : "false", r.frame, r.tested, r.frame_casts, r.view, r.input_view, r.input_frame, r.placed_frame, r.query_us, r.mouse_ms);
@@ -616,10 +636,12 @@ X86_FUNC(CV_HOOK(CV_CAMERA_DISPATCH)) {
     d3d::State().view_tag = 0;
     CV_ORIGINAL(CV_CAMERA_DISPATCH)(ctx, base);
     if (before == g_view_id) {
+        g_capture_tilt = false;
         g_boom.allowed = g_boom.placed = g_boom.updated = false;
         g_boom.hold = 0;
         std::lock_guard lock(g_report_m);
-        g_report.on = g_report.fade = false;
+        g_report.on = g_report.fade = g_report.locked = false;
+        g_report.tilt = g_report.framing = 0;
     }
 }
 
@@ -646,6 +668,10 @@ X86_FUNC(CV_HOOK(CV_CAMERA_REQUEST)) {
 
 void ResetBoomCamera() {
     g_boom = {};
+    g_capture_tilt = false;
+    g_tilt_stick = 0;
+    g_tilt_mouse = 0;
+    g_tilt = {};
     g_view_id = g_input_view = 0;
     g_mouse_input_frame = 0;
     std::lock_guard lock(g_report_m);
@@ -717,6 +743,169 @@ void BoomCameraFrame(X86Context& ctx, uint8_t* base, bool warping) {
         g_report.input_frame = g_mouse_input_frame.load();
         g_report.placed_frame = d3d::Swaps();
     }
+}
+
+bool CaptureLockTilt() { return g_capture_tilt.load(); }
+void LockMousePitch(float rise) { g_tilt_mouse.fetch_add(rise); }
+void LockStickPitch(int16_t vertical) { g_tilt_stick = vertical; }
+
+namespace {
+float ReadTilt(bool enabled, uint32_t target, int room) {
+    const float mouse = g_tilt_mouse.exchange(0);
+    const bool active = enabled && g_lock_tilt && target && room >= 0;
+    const bool fresh = !g_capture_tilt.exchange(active) || g_tilt.room != room || g_tilt.target != target;
+    if (!active || fresh) {
+        g_tilt = {0, room, target};
+        return 0;
+    }
+    float stick = g_tilt_stick.load() / 32768.f;
+    float speed = std::copysign(std::max(0.f, std::abs(stick) - .18f) / .82f, stick);
+    // Same signs as the play camera. A full stick moves 75 degrees per second.
+    g_tilt.angle = std::clamp(g_tilt.angle + mouse - speed * (75.f * kPi / 180.f) * kFrame,
+                              -20.f * kPi / 180.f, 25.f * kPi / 180.f);
+    return g_tilt.angle;
+}
+
+// The lock camera has its own controller. A blend can also draw from a different
+// object than the current controller. Only touch the common view's eye and look.
+struct Framing {
+    Vec eye, look;
+    float shift = 0, tilt = 0;
+    bool locked = false;
+};
+
+bool FrameView(X86Context& ctx, uint8_t* base, uint32_t view, Framing& out) {
+    if (!view || !mem::IsCommitted(view) || !mem::IsCommitted(view + 0x15c) ||
+        !mem::IsCommitted(cv::kCameraView) || !mem::IsCommitted(cv::kCameraDescriptor) ||
+        view != Get<uint32_t>(base, cv::kCameraView) || Story(base) || PauseMenuUp() ||
+        ModalUp() || MenuOpen() || Get<int32_t>(base, cv::kAttributes + 24) <= 0) return false;
+    const uint32_t desc = Get<uint32_t>(base, cv::kCameraDescriptor);
+    if (!desc || !mem::IsCommitted(desc + kCallback)) return false;
+    const uint32_t callback = Get<uint32_t>(base, desc + kCallback);
+    const bool dedicated = callback == cv::kLockCallback;
+    if (!dedicated && callback != cv::kPlayCallback) return false;
+    if (!dedicated && (!mem::IsCommitted(desc + kCloseTargetHeight) ||
+        Get<float>(base, desc + kCloseTargetHeight) == kShoulderRideHeight)) return false;
+    const uint32_t target = CameraLockTarget();
+    if (!target && (dedicated || !g_camera_framing)) return false;
+
+    float player[3], yaw;
+    double game, fov;
+    if (!PlayerPose(player, yaw) || !ViewFov(game, fov)) return false;
+    Vec eye = GetVec(base, view + kViewEye), look = GetVec(base, view + kViewLook);
+    Vec back = eye - look;
+    float distance = Length(back), flat = std::hypot(back.x, back.z);
+    if (!Finite(back) || !std::isfinite(distance) || distance < 1.f || flat < 1.f) return false;
+    float half = float(std::tan(fov * kPi / 360));
+    float heading = std::atan2(back.x, back.z);
+    float pitch = std::atan2(back.y, flat);
+    float tilt = ReadTilt(g_new_camera, target, RoomId());
+    float shift = std::atan(2.f * half * (.01f * std::min(g_camera_framing, 20u)));
+    out.locked = g_new_camera && target;
+    out.shift = shift;
+    out.tilt = tilt;
+    auto direction = [heading](float p) {
+        return Vec{std::sin(heading) * std::cos(p), std::sin(p), std::cos(heading) * std::cos(p)};
+    };
+    // Orbit about Hector's depth until the camera approaches the floor. Keep
+    // looking up from there. Pushing the orbit into the floor would collapse
+    // a long arm in just a few frames and fill the screen with Hector.
+    Vec pivot{player[0], player[1] - 280.f, player[2]};
+    Vec original = back * (1.f / distance);
+    float radius = Dot(eye - pivot, original);
+    if (tilt && radius > 0) {
+        float clearance = std::max(0.f, player[1] - eye.y - 100.f);
+        float limit = std::asin(std::clamp(original.y + clearance / radius, -1.f, 1.f));
+        float orbit = std::clamp(pitch + tilt, -1.5f, std::max(limit, pitch));
+        eye = eye + (direction(orbit) - original) * radius;
+    }
+    const float drawn = std::clamp(pitch + tilt + shift, -1.5f, 1.5f);
+    Vec axis = direction(drawn);
+
+    // A close enemy can keep the normal play camera, which has already
+    // checked its own pose. Test again if the tilt has moved the eye.
+    if (out.locked && (dedicated || tilt || !g_boom.placed)) {
+        if (!StackReady(ctx, base)) return false;
+        float near_z = float(Get<int32_t>(base, cv::kFarZ - 4));
+        if (!(near_z > 0)) return false;
+        float height = near_z * half;
+        float width = height * (app::Widescreen() ? app::WideAspect() : 4.f/3);
+        Lens lens{axis * -near_z, Vec{std::cos(heading),0,-std::sin(heading)} * width,
+                  Vec{-std::sin(heading)*axis.y,std::cos(drawn),-std::cos(heading)*axis.y} * height,
+                  std::max(kGap, std::hypot(width, height))};
+        g_boom.frame_casts = 0;
+        g_boom.query_us = 0;
+        Vec delta = eye - pivot;
+        float wanted = Length(delta);
+        bool hit = false;
+        {
+            Segment seg{ctx, base};
+            if (!lens.Clear(seg, pivot, eye)) {
+                // Shorten the arm without swinging the camera parallel to the
+                // wall. Check the final eye and the entire near plane together.
+                if (!lens.Clear(seg, pivot, pivot)) return false;
+                float lo = 0, hi = 1;
+                for (int i = 0; i < 10; ++i) {
+                    float mid = (lo + hi) * .5f;
+                    if (lens.Clear(seg, pivot, pivot + delta * mid)) lo = mid;
+                    else hi = mid;
+                }
+                eye = pivot + delta * lo;
+                hit = true;
+            }
+        }
+        d3d::State().view_tag |= uint64_t(g_test_boom_fade.load()) | (g_test_weapon_fade.load() ? 4u : 0u);
+        std::lock_guard lock(g_report_m);
+        auto& r = g_report;
+        r.on = true;
+        r.fade = (d3d::State().view_tag & 1) != 0;
+        r.hit = hit;
+        r.eye = eye;
+        r.anchor = pivot;
+        r.length = r.tested = Length(eye - pivot);
+        r.wanted = wanted;
+        r.heading = r.want_heading = heading;
+        r.pitch = r.want_pitch = drawn;
+        r.view = g_view_id;
+        r.frame = d3d::Swaps();
+        r.frame_casts = g_boom.frame_casts;
+        r.query_us = g_boom.query_us;
+        r.casts += r.frame_casts;
+        r.frames++;
+        r.hits += hit;
+    }
+    out.eye = eye;
+    out.look = tilt || shift ? eye - axis * distance : look + (eye - GetVec(base, view + kViewEye));
+    return true;
+}
+}  // namespace
+
+void BuildCameraView(X86Context& ctx, uint8_t* base, bool warping) {
+    BoomCameraFrame(ctx, base, warping);
+    uint32_t view = Get<uint32_t>(base, ctx.esp + 4);
+    Framing frame{};
+    if (warping || (!g_new_camera && !g_camera_framing) || !FrameView(ctx, base, view, frame)) {
+        ReadTilt(false, 0, -1);
+        frame = {};
+    }
+    {
+        std::lock_guard lock(g_report_m);
+        g_report.locked = frame.locked;
+        g_report.framing = frame.shift;
+        g_report.tilt = frame.tilt;
+    }
+    if (!frame.locked && !frame.shift) {
+        CV_ORIGINAL(CV_CAMERA_UPDATE)(ctx, base);
+        return;
+    }
+    // Only the rendered matrices change. Restore the native pose before it
+    // feeds the next frame's tracking, camera blend or gameplay calculations.
+    Vec eye = GetVec(base, view + kViewEye), look = GetVec(base, view + kViewLook);
+    PutVec(base, view + kViewEye, frame.eye);
+    PutVec(base, view + kViewLook, frame.look);
+    CV_ORIGINAL(CV_CAMERA_UPDATE)(ctx, base);
+    PutVec(base, view + kViewEye, eye);
+    PutVec(base, view + kViewLook, look);
 }
 
 // Optional per-view record for cvtest. Read the completed retail world-to-view
