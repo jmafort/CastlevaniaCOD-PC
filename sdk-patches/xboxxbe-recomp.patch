@@ -2846,7 +2846,7 @@ index c82ae36..6687f9b 100644
  
  }  // namespace gpu
 diff --git a/runtime/gpu/d3d12.cpp b/runtime/gpu/d3d12.cpp
-index fe65837..b5b556a 100644
+index fe65837..40d403d 100644
 --- a/runtime/gpu/d3d12.cpp
 +++ b/runtime/gpu/d3d12.cpp
 @@ -15,25 +15,43 @@
@@ -3988,8 +3988,8 @@ index fe65837..b5b556a 100644
 +        if (!fg_) LOGR("framegen: %s is off for this run", framegen::KindName(fg));
 +        hdr10_ = fg_ && fg_->Hdr10();
 +    }
-+    // Streamline's factory for its frame generation or DLSS alone (not under AMD's frame generation's swap chain)
-+    bool sl_factory = (fg == framegen::kDlss || !fg_) && framegen::StreamlineFactory(factory_);
++    // DLSS needs Streamline to see presents and retire resources even when FSR 3 generates the frames.
++    bool sl_factory = framegen::StreamlineFactory(factory_);
 +    if (!sl_factory && !(fg_ && fg_->CreateFactory(factory_)) && FAILED(CreateDXGIFactory2(0, IID_PPV_ARGS(&factory_))))
 +        return false;
 +    // the graphics card the settings name, else the fastest: the dedicated GPU first on hybrid laptops

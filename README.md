@@ -316,6 +316,11 @@ where your pack has a picture of its own, the pack's is the one drawn: the whole
 use (from 1.15.0; with an older release, keep only your pack's `gaps` folders, as the zip's own README lists them).
 The pack's switch turns these off and on with it.
 
+If only half of **Summons** looks sharp, keep the extras' `gaps` folder. The English pause menu draws the end of
+the word from the Xbox status sheet. With Panda_Venom and Stan21's pack, keep `gaps-panda` too for the Innocent
+Devil command wheel. With **Button layout** set to PS2, the game can use the pack's HD L1 and R1 symbols while
+keeping the text of the current language.
+
 ## HD Movies
 
 Optional. Without them the game plays its own movies, as on the Xbox. Calm-Consideration41 upscaled every story movie
@@ -473,6 +478,10 @@ HUD's icons have NEW! labels and the d-pad of its own), so the PS2's picture wou
 background first); the size pictures load at applies from the next start.
 
 ### Graphics
+The F10 menu greys out settings that have no effect and keeps their values for when they apply again.
+Sharpening works with FSR or TAA. DLSS leaves it off. Lighting strength requires full ray tracing, so it stays
+grey when only ambient occlusion is traced.
+
 - **Native Direct3D 12 Renderer** - The game's Direct3D 8 calls, fixed function stages and paletted textures are
   drawn natively.
 - **Render Scale** - 50% to 200% of the output height; above 100% supersamples.
@@ -481,7 +490,7 @@ background first); the size pictures load at applies from the next start.
   it keeps them sharp there instead.
 - **Ambient Occlusion** - Soft shadow where surfaces meet: in corners, between stones, under ledges and where feet
   touch the floor (`ambient_occlusion`: 0 off, 1 low, 2 high). It is worked out from the 3D's depth before the
-  anti-aliasing smooths it, so it needs anti-aliasing on.
+  anti-aliasing smooths it. It also works with anti-aliasing off.
 - **Ray Tracing** - Off by default. On a graphics card with DirectX ray tracing (DXR 1.1: NVIDIA GeForce RTX, AMD
   Radeon RX 6000 or newer, Intel Arc), on Windows, rays through the room itself (`ray_tracing`: 0 off, 1 ambient
   occlusion, 5 ray tracing, the path traced lighting below; bits 1 and 4; launcher Graphics page or the in-game menu;

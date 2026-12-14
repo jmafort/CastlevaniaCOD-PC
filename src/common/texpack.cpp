@@ -401,6 +401,8 @@ public:
         if (on_ && !indexing_.exchange(true)) Index();
     }
 
+    bool HasMaterials() const { return ready_ && !materials_.empty(); }
+
     // the replacements' epoch (gpu::Extension::ReplaceEpoch), asked once a frame: the pack switched on or off while
     // the game runs moves it on, every texture then asking again; switched on for the first time, its pictures are
     // indexed on a thread of their own, the epoch moving on again once they are. The button layout changed moves it on
@@ -720,11 +722,7 @@ public:
         auto r = std::make_shared<gpu::Replacement>();
         r->width = r->height = 256;
         r->levels.push_back(std::move(px));
-        for (uint32_t lw = 256, lh = 256; lw > 1 || lh > 1;) {
-            r->levels.push_back(Half(r->levels.back(), lw, lh));
-            lw = std::max(lw / 2, 1u);
-            lh = std::max(lh / 2, 1u);
-        }
+        MakeMipmaps(*r);
         own_buttons_ = std::move(r);
         LOGR("texpack: the PS2 button icons drawn by the port (no pack picture for them)");
         return kOwnButtons;
@@ -763,11 +761,7 @@ public:
         auto r = std::make_shared<gpu::Replacement>();
         r->width = r->height = 256;
         r->levels.push_back(std::move(px));
-        for (uint32_t lw = 256, lh = 256; lw > 1 || lh > 1;) {
-            r->levels.push_back(Half(r->levels.back(), lw, lh));
-            lw = std::max(lw / 2, 1u);
-            lh = std::max(lh / 2, 1u);
-        }
+        MakeMipmaps(*r);
         if (own_cells_sheets_.insert(sheet->texture).second)
             LOGR("texpack: the PS2 button cells drawn by the port on %016llx", (unsigned long long)sheet->texture);
         own_cells_index_.emplace(key, own_cells_.size());
@@ -1244,17 +1238,17 @@ private:
             std::shared_ptr<gpu::Replacement> r;
             // a picture that cannot be opened is drawn as the game's own (Failed), never the end of the game
             try {
-                r = Load(codec, files_[i], raw_w, raw_h);
+                r = std::make_shared<gpu::Replacement>();
+                if (LoadBase(codec, files_[i], true, *r, &raw_w, &raw_h)) {
+                    if (cells) DrawPackCells(codec, i, *r, *cells, colours);
+                    MakeMipmaps(*r);
+                } else {
+                    LOGW("texpack: %s does not load", Utf8(files_[i].filename()).c_str());
+                    r.reset();
+                }
             } catch (const std::exception& e) {
                 LOGW("texpack: %s (%s)", Utf8(files_[i].filename()).c_str(), e.what());
-                r = nullptr;
-            }
-            if (!r) LOGW("texpack: %s does not load", Utf8(files_[i].filename()).c_str());
-            if (r && cells) {
-                DrawCells(*r, *cells, colours);
-                static std::atomic<int> logged{0};
-                if (logged.fetch_add(1) < 16)
-                    LOGR("texpack: %s with the PS2 button cells drawn in", Utf8(files_[i].filename()).c_str());
+                r.reset();
             }
             if (r && material_of_[i] >= 0) try {
                 const MaterialEntry& e = materials_[size_t(material_of_[i])];
@@ -1319,16 +1313,22 @@ private:
         return b;
     }
 
-    // a sheet's PS2 cells (ps2_cells.h) drawn in a pack's picture of it, each texel the block of the picture's pixels
-    // it covers, in the texture's colours (A R G B, the Xbox's alpha, as the picture's is once loaded); its levels
-    // below made again
-    static void DrawCells(gpu::Replacement& r, const cv::Ps2Sheet& sheet, const uint32_t* colours) {
+    // Use the pack's full-resolution cells when available. Rebuild the mip chain after replacing both buttons.
+    static void DrawCells(gpu::Replacement& r, const cv::Ps2Sheet& sheet, const uint32_t* colours,
+                          const gpu::Picture* buttons) {
         if (r.levels.empty() || !r.width || !r.height) return;
         std::vector<uint8_t>& px = r.levels[0];
         for (const cv::Ps2CellAt& at : sheet.at) {
             if (!at.cell) continue;
             uint32_t x0 = at.x * r.width / 256, x1 = (at.x + at.cell->width) * r.width / 256;
             uint32_t y0 = at.y * r.height / 256, y1 = (at.y + at.cell->height) * r.height / 256;
+            if (buttons) {
+                for (uint32_t y = y0; y < y1; y++) {
+                    size_t pos = (size_t(y) * r.width + x0) * 4;
+                    std::memcpy(&px[pos], &buttons->levels[0][pos], (x1 - x0) * 4);
+                }
+                continue;
+            }
             for (uint32_t y = y0; y < y1 && y < r.height; y++)
                 for (uint32_t x = x0; x < x1 && x < r.width; x++) {
                     int cx = std::clamp(int(uint64_t(x) * 256 / r.width) - at.x, 0, at.cell->width - 1);
@@ -1342,7 +1342,9 @@ private:
                     p[3] = uint8_t(c >> 24);
                 }
         }
-        r.levels.resize(1);
+    }
+
+    static void MakeMipmaps(gpu::Picture& r) {
         for (uint32_t lw = r.width, lh = r.height; lw > 1 || lh > 1;) {
             r.levels.push_back(Half(r.levels.back(), lw, lh));
             lw = std::max(lw / 2, 1u);
@@ -1357,11 +1359,33 @@ private:
     using Codec = std::nullptr_t;
 #endif
 
-    // BGRA, PS2 alpha (128 opaque) to the Xbox's, halved to the size set, then every level below
-    static std::shared_ptr<gpu::Replacement> Load(Codec codec, const fs::path& file, uint32_t& raw_w, uint32_t& raw_h) {
-        auto r = std::make_shared<gpu::Replacement>();
-        if (!LoadPicture(codec, file, true, *r, &raw_w, &raw_h)) return nullptr;
-        return r;
+    void DrawPackCells(Codec codec, uint32_t i, gpu::Replacement& r, const cv::Ps2Sheet& cells,
+                       const uint32_t* colours) const {
+        // The PS2 status sheet says "mon" instead of "mons" and has a different level label.
+        // Borrow only the buttons, in the matching palette, even for a translated page.
+        const bool shop = cells.at[0].cell == &cv::kCellShopR1L1;
+        const Key source{shop ? cv::kPs2Shop : cv::kPs2Status, keys_[i].palette ^ kPs2Variant};
+        gpu::Picture buttons;
+        bool hd = false;
+        if (auto it = index_.find(source); it != index_.end()) {
+            try {
+                hd = LoadBase(codec, files_[it->second], true, buttons) &&
+                     buttons.width == r.width && buttons.height == r.height;
+            } catch (const std::exception& e) {
+                LOGW("texpack: %s (%s)", Utf8(files_[it->second].filename()).c_str(), e.what());
+            }
+        }
+        DrawCells(r, cells, colours, hd ? &buttons : nullptr);
+        static std::atomic<int> logged{0};
+        if (logged.fetch_add(1) < 16)
+            LOGR("texpack: %s with the PS2 button cells drawn in%s", Utf8(files_[i].filename()).c_str(),
+                 hd ? " from the HD sheet" : "");
+    }
+
+    static bool LoadPicture(Codec codec, const fs::path& file, bool ps2_alpha, gpu::Picture& out) {
+        if (!LoadBase(codec, file, ps2_alpha, out)) return false;
+        MakeMipmaps(out);
+        return true;
     }
 
     // a height map (grey, 1 the top) into the alpha of orm's levels: its own levels from the one at orm's size (a
@@ -1419,8 +1443,9 @@ private:
     }
 
     // a picture as BGRA levels; ps2_alpha: its alpha is the PS2's (128 opaque), a material map's is not
-    static bool LoadPicture(Codec codec, const fs::path& file, bool ps2_alpha, gpu::Picture& out,
-                            uint32_t* raw_w = nullptr, uint32_t* raw_h = nullptr) {
+    // Decode only the base level. A composite sheet needs its lower levels just once, after the buttons are in.
+    static bool LoadBase(Codec codec, const fs::path& file, bool ps2_alpha, gpu::Picture& out,
+                         uint32_t* raw_w = nullptr, uint32_t* raw_h = nullptr) {
         std::vector<uint8_t> px;
         uint32_t w = 0, h = 0;
         if (!Decode(codec, file, px, w, h)) return false;
@@ -1443,11 +1468,6 @@ private:
         out.height = h;
         out.levels.clear();
         out.levels.push_back(std::move(px));
-        for (uint32_t lw = w, lh = h; lw > 1 || lh > 1;) {
-            out.levels.push_back(Half(out.levels.back(), lw, lh));
-            lw = std::max(lw / 2, 1u);
-            lh = std::max(lh / 2, 1u);
-        }
         return true;
     }
 
@@ -1573,6 +1593,7 @@ Pack g_pack;
 }  // namespace
 
 void TexturePackInit() { g_pack.Init(); }
+bool TexturePackHasMaterials() { return g_texture_pack_materials && g_pack.HasMaterials(); }
 uint32_t TexturePackEpoch() { return g_pack.Epoch(); }
 std::string TexturePackJson() { return g_pack.Telemetry(); }
 uint64_t TexturePackReplace(const gpu::TextureDesc& d, const uint8_t* guest, const uint32_t* palette) {

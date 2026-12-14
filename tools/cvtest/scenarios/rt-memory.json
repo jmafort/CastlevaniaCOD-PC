@@ -28,8 +28,17 @@
       "note": "Lighting on",
       "expect": ["found(log, r'ray tracing: guides made at 2560x1440')", "found(log, r'ray tracing: (bounce|path traced) lighting drawn')"]
     },
+    {"press": "0f:l3+r3:5f,10f:wait:20f", "expect": ["settings_menu"]},
+    {"click": "tab.Graphics", "press": "0f:wait:10f", "shot": "full-lighting",
+     "expect": ["'rtlight' in menu_controls", "'rtlight.off' not in menu_controls"]},
+    {"click": "rt", "press": "0f:wait:10f", "expect": ["'rt.Ambient occlusion' in menu_controls"]},
+    {"click": "rt.Ambient occlusion", "press": "0f:wait:10f", "shot": "ao-only",
+     "expect": ["'rtlight.off' in menu_controls", "'rt.off' not in menu_controls"]},
+    {"click": "rt", "press": "0f:wait:10f", "expect": ["'rt.Off' in menu_controls"]},
+    {"click": "rt.Off", "press": "0f:wait:10f", "expect": ["saved.ray_tracing == 0", "'rtlight.off' in menu_controls"]},
+    {"click": "Close", "press": "0f:wait:20f", "expect": ["not settings_menu"]},
     {
-      "press": "0:set=ray_tracing=0,0f:wait:240f",
+      "press": "0f:wait:240f",
       "shot": "off",
       "note": "off: its targets given back after 2 s",
       "expect": ["found(log, r'ray tracing: off a while, its \\d+ targets given back')", "54 < step.fps < 66"]

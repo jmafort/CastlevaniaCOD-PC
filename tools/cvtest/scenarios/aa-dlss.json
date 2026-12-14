@@ -23,6 +23,8 @@
         "aa.kind == 2",
         "aa.drawn == [1280, 720]",
         "found(runlog, r'antialias: NVIDIA DLSS on the frame.s 3D')",
+        "settings.frame_generation != 1 or found(runlog, 'framegen: FSR 3 generating')",
+        "not found(runlog, 'presentCommon.*was not observed')",
         "not found(runlog, 'is not signed')"
       ]
     },
@@ -41,6 +43,10 @@
       "expect": [
         "aa.drawn == [1280, 720]"
       ]
-    }
+    },
+    {"press": "0f:l3+r3:5f,10f:wait:20f", "expect": ["settings_menu"]},
+    {"click": "tab.Graphics", "press": "0f:wait:10f", "shot": "dlss-controls",
+     "expect": ["'sharp.off' in menu_controls", "'up.off' not in menu_controls", "'rtlight.off' in menu_controls",
+                "not found(runlog, 'presentCommon.*was not observed')"]}
   ]
 }

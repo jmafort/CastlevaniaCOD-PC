@@ -102,6 +102,10 @@ struct Ps2Sheet {
     Ps2CellAt at[2];
 };
 
+// Both PS2 sheets also supply the shoulder symbols for packs with translated pages.
+inline constexpr uint64_t kPs2Status = 0x9a8c878d68c2589bull;
+inline constexpr uint64_t kPs2Shop = 0xb10c12dbc9a10c84ull;
+
 inline constexpr Ps2Sheet kPs2Sheets[] = {
     // the pause pages' arrows
     {0x46736299550f532full, 0, {{200, 70, &kCellR1}, {200, 102, &kCellL1}}},  // statusue.dar
@@ -110,7 +114,7 @@ inline constexpr Ps2Sheet kPs2Sheets[] = {
     {0xfe35e344a0fd9c89ull, 0, {{200, 70, &kCellR1}, {200, 102, &kCellL1}}},  // statusei.dar
     {0xe8696484dd40a9f2ull, 0, {{200, 70, &kCellR1}, {200, 102, &kCellL1}}},  // statusep.dar
     // the shop's lists
-    {0xcb73844b53a85fbaull, 0xb10c12dbc9a10c84ull, {{0, 214, &kCellShopR1L1}}},  // shopue.dar
+    {0xcb73844b53a85fbaull, kPs2Shop, {{0, 214, &kCellShopR1L1}}},  // shopue.dar
     {0x07a2155a4c96d4aeull, 0, {{0, 214, &kCellShopR1L1}}},  // shopef.dar
     {0x1cbf25308fa7f610ull, 0, {{0, 214, &kCellShopR1L1}}},  // shopeg.dar
     {0x7e4b7b542926e44cull, 0, {{0, 214, &kCellShopR1L1}}},  // shopei.dar

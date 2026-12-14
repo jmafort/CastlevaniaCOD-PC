@@ -47,11 +47,12 @@
     {
       "press": "0f:wait:60f",
       "shot": "levelled",
-      "note": "At 60 frames after observing the level up, the flying letters have settled. Read the original wide shot, find its bright silver lettering, and check the localized HUD under the modal.",
+      "note": "At 60 frames the letters have settled. Check the silver lettering and localized HUD. Use saturated red for the crest in both shots so the orange rim of the HD health bar cannot shift its measured center.",
       "find": {
         "crest": {
           "box": [0, 0.03, 0.35, 0.16],
           "min": [180, 0, 0],
+          "max": [255, 55, 55],
           "lead": ["r", 120]
         },
         "fill": {
@@ -99,6 +100,7 @@
         "crest": {
           "box": [0, 0.03, 0.35, 0.16],
           "min": [180, 0, 0],
+          "max": [255, 55, 55],
           "lead": ["r", 120]
         }
       },

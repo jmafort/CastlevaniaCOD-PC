@@ -103,6 +103,7 @@ extern uint32_t g_mouse_sensitivity;  // keyboard.cpp: percent of its turn at fi
 extern bool g_new_camera;          // game/camera.cpp: the experimental play camera
 extern uint32_t g_mouse_smoothing;  // game/camera.cpp: the mouse turn's smoothing, 0 to 100
 extern bool g_texture_pack;         // texpack.cpp: an HD texture pack's pictures drawn
+bool TexturePackHasMaterials();      // texpack.cpp: the active pack has usable material maps
 bool ViewFov(double& game, double& drawn);  // game/view.cpp: the field of view in degrees, the game's and as drawn
 extern std::atomic<bool> g_wide_trace_frame;  // widescreen.cpp: log the next frame's draws
 extern std::atomic<bool> g_save_room;         // widescreen.cpp: the frame is a save room's (its ambient occlusion off)
@@ -120,7 +121,12 @@ float g_menu_scroll = 0;                // the page's scroll as last drawn (Menu
 // by its English words, whatever language the menu speaks
 Marks g_marks("CV_MENU_STATE");
 // the control just drawn, by its id
-void Mark(const char* id) { g_marks.Mark(id + (id[0] == '#' && id[1] == '#' ? 2 : 0)); }
+void Mark(const char* id) {
+    if (!g_marks.On()) return;
+    if (id[0] == '#' && id[1] == '#') id += 2;
+    g_marks.Mark(id);
+    if (ImGui::GetItemFlags() & ImGuiItemFlags_Disabled) g_marks.Mark(std::string(id) + ".off");
+}
 
 // where the menu stands (MenuPlace): at the screen's right until dragged, then where it was dropped, as a share of the
 // room the picture leaves around it across and down (0 the left or top edge, 1 the right or bottom), so a window made
@@ -307,7 +313,8 @@ const char* ComboPreview(const char* text) {
 }
 
 void Track() {
-    if (g_row_help && (ImGui::IsItemFocused() || ImGui::IsItemHovered())) g_focus_help = g_row_help;
+    if (g_row_help && (ImGui::IsItemFocused() || ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)))
+        g_focus_help = g_row_help;
 }
 
 bool Foreground();  // below
@@ -424,7 +431,7 @@ void Row(const char* name, const char* help, bool wrap_name = false) {
     ImGui::TableNextColumn();
     MenuText(name, wrap_name);
     g_row_help = help;
-    if (ImGui::IsItemHovered()) g_focus_help = help;
+    if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) g_focus_help = help;
     ImGui::TableNextColumn();
     ImGui::SetNextItemWidth(-FLT_MIN);
 }
@@ -566,6 +573,8 @@ void DisplayTab(bool& save) {
 void GraphicsTab(bool& save) {
     app::Settings& s = app::Get();
     if (!Section(T("ANTI-ALIASING AND UPSCALING"), "aa")) return;
+    // The renderer can fall back from DLSS to FSR or TAA. Only the latter two sharpen the picture.
+    const uint32_t running = gpu::g_antialias_running.load(std::memory_order_relaxed);
 #ifdef _WIN32
     static std::string aa_help;
     aa_help = std::string(T("Smooths the jagged, shimmering edges of the 3D world. AMD FSR works on any graphics card; "
@@ -576,7 +585,6 @@ void GraphicsTab(bool& save) {
         static const uint32_t started = g_antialias;  // as this run started: DLSS needs it then
         ImGui::SetNextItemWidth(ImGui::GetContentRegionAvail().x * 0.45f);
         save |= Choice<uint32_t>("##aa", g_antialias, {0, 1, 2}, {Name("Off"), Raw("AMD FSR"), Raw("NVIDIA DLSS")});
-        uint32_t running = gpu::g_antialias_running.load(std::memory_order_relaxed);
         if (g_antialias == 2 && running != 2 && started != 2)
             Note(T("from the next start, AMD FSR until then"));
         else if (g_antialias && running != g_antialias)
@@ -598,7 +606,6 @@ void GraphicsTab(bool& save) {
         ImGui::SetNextItemWidth(ImGui::GetContentRegionAvail().x * 0.45f);
 #ifdef CV_FSR_VK
         save |= Choice<uint32_t>("##aa", g_antialias, {0, 1, 2}, {Name("Off"), Raw("AMD FSR"), Raw("NVIDIA DLSS")});
-        uint32_t running = gpu::g_antialias_running.load(std::memory_order_relaxed);
         if (g_antialias == 2 && running != 2)
             Note(running ? F("AMD FSR in its place ({})", {"logs/castlevania.log"}).c_str()
                          : F("not running ({})", {"logs/castlevania.log"}).c_str());
@@ -608,16 +615,19 @@ void GraphicsTab(bool& save) {
 #endif
     }
 #endif
+    const bool aa = g_antialias && running;
+    ImGui::BeginDisabled(!aa);
     Row(T("Upscaling"), T("Draws the 3D world at a lower resolution and rebuilds it to full size, for a higher frame rate "
                           "on slower graphics or a handheld. The HUD and menus stay at full resolution."));
     {
         ImGui::SetNextItemWidth(ImGui::GetContentRegionAvail().x * 0.45f);
         save |= Choice<uint32_t>("##up", g_upscale, {0, 1, 2, 3},
                                  {Name("Native"), Name("Quality"), Name("Balanced"), Name("Performance")});
+        ImGui::EndDisabled();
         ImGui::SameLine();
         uint32_t drawn = gpu::g_antialias_drawn.load(std::memory_order_relaxed);
         uint32_t out = gpu::g_antialias_output.load(std::memory_order_relaxed);
-        if (!g_antialias) {
+        if (!aa) {
             Note(T("needs anti-aliasing"));
         } else if (g_upscale && drawn && drawn != out) {
             char a[32], b[32];
@@ -626,6 +636,7 @@ void GraphicsTab(bool& save) {
             Note(F("3D at {} of {}", {a, b}).c_str());
         }
     }
+    ImGui::BeginDisabled(!aa || running != 1);
 #ifdef _WIN32
     Row(T("Sharpening"), T("Brings back fine texture detail after AMD FSR smooths the picture; too much outlines the "
                            "edges. 30% suits most."));
@@ -640,7 +651,8 @@ void GraphicsTab(bool& save) {
             g_sharpening = uint32_t(sharp);
             save = true;
         }
-        if (gpu::g_antialias_running.load(std::memory_order_relaxed) == 2) {
+        ImGui::EndDisabled();
+        if (running == 2 && aa) {
             Note(T("not used by DLSS"));
         }
     }
@@ -652,19 +664,24 @@ void GraphicsTab(bool& save) {
         ImGui::SetNextItemWidth(ImGui::GetContentRegionAvail().x * 0.45f);
         save |= Choice<uint32_t>("##ao", g_ambient_occlusion, {0, 1, 2}, {Name("Off"), Name("Low"), Name("High")});
     }
+    const bool rays = gpu::g_ray_tracing_ready.load(std::memory_order_relaxed);
+    ImGui::BeginDisabled(!aa || !rays);
     Row(T("Ray tracing"), RtHelp());
     {
         ImGui::SetNextItemWidth(ImGui::GetContentRegionAvail().x * 0.45f);
         save |= Choice<uint32_t>("##rt", g_ray_tracing, {0, 1, 5},
                                  {Name("Off"), Name("Ambient occlusion"), Name("Ray tracing")});
-        if (g_ray_tracing && !gpu::g_ray_tracing_ready.load(std::memory_order_relaxed)) {
+        ImGui::EndDisabled();
+        if (!rays) {
             Note(T("not on this graphics card"));
-        } else if (g_ray_tracing && !g_antialias) {
+        } else if (!aa) {
             Note(T("needs anti-aliasing"));
         } else if ((g_ray_tracing & 1) && !g_ambient_occlusion) {
             Note(T("ambient occlusion is off"));
         }
     }
+    const bool lighting = aa && rays && (g_ray_tracing & gpu::kRtLighting);
+    ImGui::BeginDisabled(!lighting);
     Row(T("Lighting strength"), T("How strongly ray tracing's lighting shows: the light the room's surfaces throw onto "
                                   "each other, in place of the flat fill the game lit each room with. 100% keeps each "
                                   "room as bright as the game made it; more brings out the glow and the shade."));
@@ -675,7 +692,8 @@ void GraphicsTab(bool& save) {
             g_rt_lighting = uint32_t(pct);
             save = true;
         }
-        if (!(g_ray_tracing & 4)) {
+        ImGui::EndDisabled();
+        if (!lighting) {
             Note(T("needs Ray tracing"));
         }
     }
@@ -692,10 +710,12 @@ void GraphicsTab(bool& save) {
     if (!Section(T("HD TEXTURE PACK"), "pack")) return;
     Row(T("HD texture pack"), T("Uses the pack in the textures folder. Off shows the game's own textures."));
     save |= Check("##pack", &g_texture_pack);
+    ImGui::BeginDisabled(!g_texture_pack || !TexturePackHasMaterials());
     Row(T("Surface depth"), T("With material maps, bricks, mortar, cracks and carvings get real depth that shifts as "
                               "the camera moves (parallax), not only shading. Low is shallower and lighter on the "
                               "graphics card."));
     save |= Choice<uint32_t>("##depth", g_surface_depth, {0, 1, 2}, {Name("Off"), Name("Low"), Name("High")});
+    ImGui::EndDisabled();
     // DLSS turned into multi frame generation by the NVIDIA app slows the game (FrameGenSeen): said in its help too
     static std::string fg_help;
     bool fg_slow = g_fg_seen.kind == 2 && g_fg_seen.game_fps > 1 && g_fg_seen.game_fps < 57 &&
@@ -716,18 +736,18 @@ void GraphicsTab(bool& save) {
     if (!Section(T("FRAME GENERATION"), "framegen")) return;
     Row(T("Frame generation"), fg_help.c_str());
     {
-        static const uint32_t running = s.frame_generation;  // as this run started
+        static const uint32_t started = s.frame_generation;  // as this run started
         ImGui::SetNextItemWidth(ImGui::GetContentRegionAvail().x * 0.45f);
         save |= Choice<uint32_t>("##fg", s.frame_generation, {0, 1, 2},
                                  {Name("Off"), Raw("AMD FSR 3"), Raw("NVIDIA DLSS")});
         app::FrameGenState fg = app::FrameGen();
-        if (s.frame_generation != running)
+        if (s.frame_generation != started)
             Note(T("from the next start"));
-        else if (running && fg.kind != running)
+        else if (started && fg.kind != started)
             Note(F("not running ({})", {"logs\\castlevania.log"}).c_str());
         else if (fg_slow)
             Note(T("slows the game: see below"), {1.0f, 0.65f, 0.25f, 1});
-        else if (running)
+        else if (started)
             // the menu over the frame stops it: what counts is the frame rate once the menu is closed
             Note(T("on (paused in this menu)"));
     }
@@ -748,12 +768,14 @@ void WidescreenRows(bool& save) {
             save = true;
         }
     }
+    ImGui::BeginDisabled(!s.widescreen);
     Row(T("HUD at the screen edges"), T("The health bar and the rest of the HUD in the screen's corners, rather than "
                                         "around the 4:3 middle."));
     save |= Check("##hud", &g_hud_edges);
     Row(T("Pause menu across the screen"), T("The pause menu's columns spread toward the screen's sides, its page "
                                              "buttons in the middle, rather than all of it in the 4:3 middle."));
     save |= Check("##menuspread", &g_menu_spread);
+    ImGui::EndDisabled();
     ImGui::EndTable();
 }
 

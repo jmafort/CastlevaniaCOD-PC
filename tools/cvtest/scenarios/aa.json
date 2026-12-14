@@ -111,6 +111,9 @@
       "expect": [
         "aa.drawn == [1280, 720]"
       ]
-    }
+    },
+    {"press": "0f:l3+r3:5f,10f:wait:20f", "expect": ["settings_menu"]},
+    {"click": "tab.Graphics", "press": "0f:wait:10f", "shot": "fsr-controls",
+     "expect": ["'sharp' in menu_controls", "'sharp.off' not in menu_controls", "'up.off' not in menu_controls"]}
   ]
 }

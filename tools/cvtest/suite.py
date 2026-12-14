@@ -1192,6 +1192,9 @@ def tests():
         scenario("surface", needs=["materials"], env=folder_env("materials", "CV_TEXTURES")),
         scenario("aa", needs=["vendor"], env=folder_env("vendor", "CV_VENDOR_DIR"), platforms=["windows"]),
         scenario("aa-dlss", needs=["vendor", "rtx"], env=folder_env("vendor", "CV_VENDOR_DIR"), platforms=["windows"]),
+        # DLSS must still retire resources when AMD's frame generation owns the swap chain.
+        scenario("aa-dlss", "--set", "frame_generation=1", test="aa-dlss-fsr3", needs=["vendor", "rtx"],
+                 env=folder_env("vendor", "CV_VENDOR_DIR"), platforms=["windows"]),
         scenario("dlss-linux", needs=["vendor"], env=folder_env("vendor", "CV_VENDOR_DIR"), platforms=["linux"]),
         scenario("fg", needs=["vendor"], env=folder_env("vendor", "CV_VENDOR_DIR"), platforms=["windows"]),
         # 1.9.1: ray tracing's targets given back once it is off (Windows: DXR; needs anti-aliasing, so AMD's files)
