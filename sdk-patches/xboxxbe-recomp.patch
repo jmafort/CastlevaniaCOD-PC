@@ -407,7 +407,7 @@ index 15f8ab1..5379649 100644
  SRC="$SRC $(ls "$H"/*.cpp) ${EXTRA[*]}"
  for x in "${EXCL[@]}"; do SRC=$(echo $SRC | tr ' ' '\n' | grep -Ev -- "$x"); done
 diff --git a/runtime/app/app.h b/runtime/app/app.h
-index e1c1254..13dab76 100644
+index e1c1254..8d6cc5b 100644
 --- a/runtime/app/app.h
 +++ b/runtime/app/app.h
 @@ -1,5 +1,6 @@
@@ -520,10 +520,15 @@ index e1c1254..13dab76 100644
  // the game in assets (game_files.cpp): its folder and this executable's xbe, from the extracted files or a disc
  // image (.iso), which it mounts as D:; false after telling the player what is missing
  struct GameFiles {
-@@ -52,12 +128,19 @@ struct GameFiles {
+@@ -52,12 +128,24 @@ struct GameFiles {
      std::vector<uint8_t> xbe;
  };
  bool FindGame(GameFiles& game);
++// A front end can select a single disc or extracted folder for this process and its release handoff.
++const std::filesystem::path& GameInput();
++bool SetupOnly();
++int PrepareSelectedGame();
++void SetupStatus(const char* line);
 +// the windows' icon from GameInfo::icon, when the executable has none of its own (icon.cpp): made once the game's
 +// files are found; WindowIcon its big (taskbar) or small (title bar) HICON for a window class, null for the
 +// executable's own or none; ApplyWindowIcon sets it on a window (Linux's SDL windows, which have no class)
@@ -540,7 +545,7 @@ index e1c1254..13dab76 100644
  // boot splash: GameInfo::splash .bmp or .png beside the exe, up before the game window
  bool OpenSplash();        // window thread, at launch; false without one, and the game window opens at once
  void SplashFirstFrame();  // the game's first Swap: waits out the splash's minimum, then opens the game window
-@@ -86,6 +169,14 @@ struct GameInfo {
+@@ -86,6 +174,14 @@ struct GameInfo {
      const wchar_t* splash;       // .bmp or .png beside the exe
      const wchar_t* missing;      // message when neither the game files nor a disc image are found
      std::vector<std::pair<const char*, const char*>> images;  // xbe file name, executable name
@@ -555,7 +560,7 @@ index e1c1254..13dab76 100644
      std::vector<Option> options;
      // the settings file's toml::table, for what options cannot hold
      void (*load)(const void* table);
-@@ -98,10 +189,34 @@ struct GameInfo {
+@@ -98,10 +194,34 @@ struct GameInfo {
      void (*ui)(double fps);        // each frame inside the ImGui frame, UiLock held
      void (*pad)(int port, input::Pad& pad);  // a polled pad before the game gets it
      void (*rumble)(int port, uint16_t& left, uint16_t& right);
@@ -591,7 +596,7 @@ index e1c1254..13dab76 100644
  
  }  // namespace app
 diff --git a/runtime/app/game_code.cpp b/runtime/app/game_code.cpp
-index 0582ed9..b221e31 100644
+index 0582ed9..860be1f 100644
 --- a/runtime/app/game_code.cpp
 +++ b/runtime/app/game_code.cpp
 @@ -2,6 +2,8 @@
@@ -637,7 +642,22 @@ index 0582ed9..b221e31 100644
      }
      return images;
  }
-@@ -660,6 +666,10 @@ HWND OpenWindow() {
+@@ -401,11 +407,14 @@ bool Link(const Target& target, Processes& run) {
+ }
+ 
+ bool Build(std::vector<Target>& targets) {
++    SetupStatus("progress 0.1 Translating the game executable");
+     Processes run;
+     if (!Translate(targets, run)) return false;
+     std::vector<Job> jobs;
+     for (const Target& target : targets) AddJobs(*target.image, jobs);
++    SetupStatus("progress 0.2 Compiling the game for this PC");
+     if (!Compile(jobs, run)) return false;
++    SetupStatus("progress 0.95 Linking the game code");
+     g_progress.stage = Stage::Linking;
+     for (const Target& target : targets)
+         if (!Link(target, run)) return false;
+@@ -660,6 +669,10 @@ HWND OpenWindow() {
      wc.lpfnWndProc = WndProc;
      wc.hInstance = inst;
      wc.hIcon = LoadIconW(inst, MAKEINTRESOURCEW(1));
@@ -648,7 +668,7 @@ index 0582ed9..b221e31 100644
      wc.hCursor = LoadCursorW(nullptr, MAKEINTRESOURCEW(32512));  // IDC_ARROW
      std::wstring class_name = std::wstring(kGame.name) + L"GameCode";
      wc.lpszClassName = class_name.c_str();
-@@ -677,7 +687,12 @@ HWND OpenWindow() {
+@@ -677,7 +690,12 @@ HWND OpenWindow() {
      SystemParametersInfoForDpi(SPI_GETNONCLIENTMETRICS, sizeof(metrics), &metrics, 0, dpi);
      SetWindowLongPtrW(hwnd, GWLP_USERDATA, LONG_PTR(CreateFontIndirectW(&metrics.lfMessageFont)));
      SetTimer(hwnd, 1, 50, nullptr);  // the controller is read with each repaint
@@ -662,16 +682,30 @@ index 0582ed9..b221e31 100644
      return hwnd;
  }
  
-@@ -753,3 +768,4 @@ bool PrepareGameCode(const GameFiles& game) {
+@@ -741,15 +759,17 @@ bool PrepareGameCode(const GameFiles& game) {
+     std::vector<Image> images = Images();
+     std::vector<Target> stale = StaleTargets(game, images);
+     for (const Target& target : stale) LOGR("Game code: building %ls.dll", target.image->exe.c_str());
+-    bool built = stale.empty() || BuildWithWindow(stale);
++    bool built = stale.empty() || (SetupOnly() ? Blocker(stale).empty() && Build(stale) : BuildWithWindow(stale));
+     ReleaseMutex(lock);
+     CloseHandle(lock);
+     if (!built) return false;
+     for (const Image& image : images)
+         if (image.xbe == IMAGE_XBE && dispatch::Load(CodeDll(image))) return true;
++    if (SetupOnly()) return false;
+     MessageBoxW(nullptr, L"The game's code could not be loaded, see the log in the logs folder.", kGame.title,
+                 MB_ICONERROR);
+     return false;
  }
  
  }  // namespace app
 +#endif
 diff --git a/runtime/app/game_files.cpp b/runtime/app/game_files.cpp
-index 4570d3b..c4cac3a 100644
+index 4570d3b..43244ba 100644
 --- a/runtime/app/game_files.cpp
 +++ b/runtime/app/game_files.cpp
-@@ -7,8 +7,16 @@
+@@ -7,8 +7,17 @@
  #define NOMINMAX
  #endif
  #include <windows.h>
@@ -684,11 +718,12 @@ index 4570d3b..c4cac3a 100644
  
  #include <algorithm>
 +#include <cerrno>
++#include <cstdio>
 +#include <cstring>
  #include <cwctype>
  #include <fstream>
  
-@@ -19,6 +27,8 @@
+@@ -19,6 +28,8 @@
  #include "kernel/disc.h"
  
  extern const char kImageSha1[];  // the xbe recompiled into this executable, written by CMake
@@ -697,10 +732,15 @@ index 4570d3b..c4cac3a 100644
  
  namespace app {
  
-@@ -26,6 +36,101 @@ namespace {
+@@ -26,6 +37,107 @@ namespace {
  
  namespace fs = std::filesystem;
  
++std::string PathText(const fs::path& path) {
++    const auto text = path.u8string();
++    return {text.begin(), text.end()};
++}
++
 +// Copies of a release often have their certificate's title name, allowed media and region patched (for a hard disk
 +// loader, or for any region's console), the signed sections left alone. Put back as the release with this SHA-1 has
 +// them, such a copy is that release, and the game runs that: true with the xbe restored.
@@ -781,7 +821,8 @@ index 4570d3b..c4cac3a 100644
 +    line += L" --handed-over";  // its log carries on this one's (main.cpp)
 +    STARTUPINFOW si{sizeof(si)};
 +    PROCESS_INFORMATION pi{};
-+    if (!CreateProcessW(exe.c_str(), line.data(), nullptr, nullptr, FALSE, 0, nullptr, nullptr, &si, &pi)) {
++    // During setup the other executable reports progress to the same redirected output.
++    if (!CreateProcessW(exe.c_str(), line.data(), nullptr, nullptr, SetupOnly(), 0, nullptr, nullptr, &si, &pi)) {
 +        LOGE("game: cannot start %s.exe (%lu)", release.exe, GetLastError());
 +        return;
 +    }
@@ -799,13 +840,76 @@ index 4570d3b..c4cac3a 100644
  // assets beside the exe or in any folder above it (the build output)
  fs::path FindAssets() {
      auto dir = ExeDir();
-@@ -73,19 +178,42 @@ bool FindGame(GameFiles& game) {
-         }
-     std::sort(isos.begin(), isos.end());
+@@ -61,31 +173,103 @@ std::string Sha1(const std::vector<uint8_t>& data) {
+     return hex;
+ }
  
--    // the first copy with this xbe wins, the extracted files before any image; another release is kept to offer
++const fs::path& GameInput() {
++    static const fs::path input = [] {
++#ifdef _WIN32
++        const wchar_t* path = _wgetenv(L"XBE_GAME_PATH");
++#else
++        const char* path = std::getenv("XBE_GAME_PATH");
++#endif
++        return path ? fs::path(path) : fs::path();
++    }();
++    return input;
++}
++
++bool SetupOnly() {
++    static const bool setup = [] {
++        const char* value = std::getenv("XBE_PREPARE_ONLY");
++        return value && !std::strcmp(value, "1");
++    }();
++    return setup;
++}
++
++void SetupStatus(const char* line) {
++    if (!SetupOnly()) return;
++    std::puts(line);
++    std::fflush(stdout);
++}
++
++// Called before game initialization. No settings, graphics, controller or progress window needed.
++int PrepareSelectedGame() {
++    SetupStatus("progress 0 Checking the selected Xbox game");
++    GameFiles game;
++    if (GameInput().empty() || !FindGame(game)) {
++        SetupStatus("wrong-input game Choose a supported Xbox ISO or the extracted game folder with default.xbe.");
++        return 1;
++    }
++    SetupStatus("progress 0.05 Checking the local game build");
++    if (!PrepareGameCode(game)) {
++        SetupStatus("Could not prepare game code. Check the compiler folder, free space and the game log in logs.");
++        return 1;
++    }
++    SetupStatus("progress 1 Game ready");
++    return 0;
++}
++
+ bool FindGame(GameFiles& game) {
+-    fs::path assets = FindAssets();
++    const fs::path& input = GameInput();
++    fs::path assets;
+     std::vector<fs::path> isos;
+     std::error_code ec;
+-    if (!assets.empty())
++    if (!input.empty()) {
++        // Only the chosen copy. Never scan its neighbours or silently play another copy in assets.
++        if (fs::is_directory(input, ec)) assets = input;
++        else if (fs::is_regular_file(input, ec)) isos.push_back(input);
++    } else if (assets = FindAssets(); !assets.empty()) {
+         for (auto& e : fs::directory_iterator(assets, ec)) {
+             std::wstring ext = e.path().extension().wstring();
+             std::transform(ext.begin(), ext.end(), ext.begin(), [](wchar_t c) { return wchar_t(std::towlower(c)); });
+             if (ext == L".iso" && e.is_regular_file(ec)) isos.push_back(e.path());
+         }
+-    std::sort(isos.begin(), isos.end());
++        std::sort(isos.begin(), isos.end());
++    }
++
 +    // a copy of the release the settings choose, another executable's: that executable plays it
-+    if (const GameInfo::Release* chosen = ChosenRelease()) {
++    if (const GameInfo::Release* chosen = input.empty() ? ChosenRelease() : nullptr) {
 +        auto of_chosen = [&](const std::vector<uint8_t>& xbe) { return OtherRelease(xbe, Sha1(xbe)) == chosen; };
 +        std::vector<uint8_t> xbe;
 +        bool found = !assets.empty() && ReadHostFile(assets / IMAGE_XBE, xbe) && of_chosen(xbe);
@@ -817,7 +921,8 @@ index 4570d3b..c4cac3a 100644
 +        LOGR("Game: the settings choose %s, %s", chosen->exe, found ? "a copy of it is here" : "with no copy here");
 +        if (found) RunRelease(*chosen);  // returns only when it could not start
 +    }
-+
+ 
+-    // the first copy with this xbe wins, the extracted files before any image; another release is kept to offer
 +    // the first copy with this xbe wins, the extracted files before any image; else the first of a release another
 +    // executable was made from runs there; another release is kept to offer
      GameFiles other;
@@ -829,15 +934,16 @@ index 4570d3b..c4cac3a 100644
          bool match = sha == kImageSha1;
 -        LOGR("Game: %s in %s, sha1 %s%s", IMAGE_XBE, name.string().c_str(), sha.c_str(), match ? "" : ", another release");
 -        if (match) {
+-            game = {assets, std::move(xbe)};
 +        bool restored = !match && RestoreCertificate(xbe, kImageSha1, kImageCertificate);
 +        const GameInfo::Release* known = match || restored ? nullptr : OtherRelease(xbe, sha);
-+        LOGR("Game: %s in %s, sha1 %s%s", IMAGE_XBE, name.string().c_str(), sha.c_str(),
++        LOGR("Game: %s in %s, sha1 %s%s", IMAGE_XBE, PathText(name).c_str(), sha.c_str(),
 +             match      ? ""
 +             : restored ? ", this release with its certificate patched, put back"
 +             : known    ? ", the release of another executable"
 +                        : ", another release");
 +        if (match || restored) {
-             game = {assets, std::move(xbe)};
++            game = {input.empty() ? assets : input, std::move(xbe)};
              kernel::MountDisc(std::move(disc));
              return true;
          }
@@ -845,11 +951,30 @@ index 4570d3b..c4cac3a 100644
          if (other_name.empty()) {
              other = {assets, std::move(xbe)};
              other_disc = std::move(disc);
-@@ -110,13 +238,21 @@ bool FindGame(GameFiles& game) {
+@@ -100,23 +284,38 @@ bool FindGame(GameFiles& game) {
+         auto disc = std::make_unique<kernel::Disc>();
+         std::string error;
+         if (!disc->Open(iso, error)) {
+-            LOGW("game: %s: %s", iso.string().c_str(), error.c_str());
++            LOGW("game: %s: %s", PathText(iso).c_str(), error.c_str());
+             continue;
+         }
+         if (!disc->Load(IMAGE_XBE, xbe)) {
+-            LOGW("game: %s has no %s", iso.string().c_str(), IMAGE_XBE);
++            LOGW("game: %s has no %s", PathText(iso).c_str(), IMAGE_XBE);
+             continue;
+         }
          if (consider(iso, std::move(xbe), std::move(disc))) return true;
      }
  
 +    if (release) RunRelease(*release);  // returns only when it could not start
++    if (!input.empty()) {
++        LOGR("Game: could not start the selected copy in %s", PathText(input).c_str());
++        if (!SetupOnly() && !Background())
++            MessageBoxW(nullptr, L"Cannot start the selected game. Check the Xbox disc image or extracted folder "
++                                 L"and the game's release files.", kGame.short_title, MB_ICONERROR);
++        return false;
++    }
      if (other_name.empty()) {
 -        MessageBoxW(nullptr, kGame.missing, kGame.short_title, MB_ICONERROR);
 +        LOGR("Game: no copy of the game in %s", assets.empty() ? "a folder named assets" : assets.string().c_str());
@@ -969,7 +1094,7 @@ index 0000000..a8e985f
 +
 +}  // namespace app
 diff --git a/runtime/app/main.cpp b/runtime/app/main.cpp
-index e36f7ac..3641a64 100644
+index e36f7ac..3b7f967 100644
 --- a/runtime/app/main.cpp
 +++ b/runtime/app/main.cpp
 @@ -1,4 +1,5 @@
@@ -1165,7 +1290,7 @@ index e36f7ac..3641a64 100644
      next += period;
      if (next < now - period) next = now;
      while (clock::now() + std::chrono::milliseconds(2) < next) Sleep(1);
-@@ -244,18 +339,26 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR, int) {
+@@ -244,18 +339,27 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR, int) {
      std::signal(SIGABRT, [](int) { app::WriteCrashDump(nullptr); });
      timeBeginPeriod(1);
      SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
@@ -1182,6 +1307,7 @@ index e36f7ac..3641a64 100644
 +    if (prepare) log += "-prepare";
 +    else if (app::Instance() > 1) log += "-" + std::to_string(app::Instance());
 +    logx::Init((app::ExeDir() / "logs").string(), log, relaunched || handed_over);
++    if (app::SetupOnly()) return app::PrepareSelectedGame();
      app::Load();
 +    // before the game's own start (which may ask for its files): only the settings, for the card to prepare them on
 +    if (prepare) return gpu::PrepareShaders() ? 0 : 1;
@@ -1195,7 +1321,7 @@ index e36f7ac..3641a64 100644
      if (!app::PrepareGameCode(game)) return 1;
  
      bool splash = app::OpenSplash(), handover = app::StartHandover();
-@@ -265,6 +368,10 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR, int) {
+@@ -265,6 +369,10 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR, int) {
      wc.lpfnWndProc = app::WndProc;
      wc.hInstance = inst;
      wc.hIcon = LoadIconW(inst, MAKEINTRESOURCEW(1));
@@ -1206,7 +1332,7 @@ index e36f7ac..3641a64 100644
      wc.hbrBackground = static_cast<HBRUSH>(GetStockObject(BLACK_BRUSH));
      wc.lpszClassName = app::kGame.name;
      RegisterClassExW(&wc);
-@@ -275,7 +382,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR, int) {
+@@ -275,7 +383,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR, int) {
          app::ApplyNow();
      } else if (!splash) {
          app::ApplyNow();
@@ -1215,7 +1341,16 @@ index e36f7ac..3641a64 100644
      }
  
      IMGUI_CHECKVERSION();
-@@ -305,3 +412,4 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR, int) {
+@@ -290,7 +398,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR, int) {
+     std::wstring hdd = app::Instance() > 1 ? L"hdd" + std::to_wstring(app::Instance()) : L"hdd";
+     if (app::Instance())
+         SetWindowTextW(app::g_hwnd, (std::wstring(app::kGame.title) + L" [" + std::to_wstring(app::Instance()) + L"]").c_str());
+-    if (!kernel::Boot(std::move(game.xbe), IMAGE_XBE, game.dir.string(), (app::ExeDir() / hdd).string())) {
++    if (!kernel::Boot(std::move(game.xbe), IMAGE_XBE, game.dir, (app::ExeDir() / hdd).string())) {
+         MessageBoxW(app::g_hwnd, L"The game failed to start, see the log in the logs folder.", app::kGame.short_title,
+                     MB_ICONERROR);
+         return 1;
+@@ -305,3 +413,4 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR, int) {
      logx::Flush();
      kernel::Shutdown(0);
  }
@@ -17788,7 +17923,7 @@ index 6bd6d0b..81d0507 100644
  
  // where input register r comes from: host vertex format (a DXGI_FORMAT), buffer, byte offset in the vertex
 diff --git a/runtime/kernel/boot.cpp b/runtime/kernel/boot.cpp
-index 5cfc290..1507a21 100644
+index 5cfc290..06f4ea7 100644
 --- a/runtime/kernel/boot.cpp
 +++ b/runtime/kernel/boot.cpp
 @@ -1,7 +1,10 @@
@@ -17802,6 +17937,15 @@ index 5cfc290..1507a21 100644
  
  #include "app/app.h"
  #include "kernel/kernel.h"
+@@ -84,7 +87,7 @@ void SetSavedDataAddress(uint32_t surface) { g_saved_data = surface; }
+ const xbe::Image* g_image = nullptr;
+ static xbe::Image g_xbe;
+ 
+-bool Boot(std::vector<uint8_t> xbe, const std::string& xbe_name, const std::string& game_dir, const std::string& data_dir) {
++bool Boot(std::vector<uint8_t> xbe, const std::string& xbe_name, const std::filesystem::path& game_dir, const std::string& data_dir) {
+     if (!mem::Init()) return false;
+     g_base = mem::Base();
+ 
 @@ -209,7 +212,25 @@ void Relaunch(const char* exe) {
      ssize_t n = readlink("/proc/self/exe", self, sizeof(self) - 1);
      std::string path = std::string(self, n > 0 ? size_t(n) : 0);
@@ -17846,10 +17990,29 @@ index 6ee0fa3..e128ff1 100644
  constexpr uint32_t kVolume = 32 * kSector;
  constexpr char kMagic[] = "MICROSOFT*XBOX*MEDIA";
 diff --git a/runtime/kernel/files.cpp b/runtime/kernel/files.cpp
-index 5644ea7..6a5dd70 100644
+index 5644ea7..4890270 100644
 --- a/runtime/kernel/files.cpp
 +++ b/runtime/kernel/files.cpp
-@@ -271,6 +271,12 @@ Target Resolve(const std::string& xbox_path, uint32_t root_handle) {
+@@ -190,7 +190,7 @@ std::string ReadCString(uint32_t va, size_t max) {
+     return s;
+ }
+ 
+-void MountDefaults(const std::string& game_dir, const std::string& data_dir) {
++void MountDefaults(const fs::path& game_dir, const std::string& data_dir) {
+     std::lock_guard<std::mutex> lock(g_links_lock);
+     fs::path d = data_dir;
+     g_devices[kCdRom] = game_dir;
+@@ -205,7 +205,8 @@ void MountDefaults(const std::string& game_dir, const std::string& data_dir) {
+     }
+     g_links["\\??\\D:"] = "\\Device\\CdRom0";
+     const Disc* disc = MountedDisc();
+-    LOGI("files: D: is %s, hard disk under %s", disc ? disc->Path().string().c_str() : game_dir.c_str(), data_dir.c_str());
++    LOGI("files: D: is %s, hard disk under %s",
++         reinterpret_cast<const char*>((disc ? disc->Path() : game_dir).u8string().c_str()), data_dir.c_str());
+ }
+ 
+ bool CreateSymbolicLink(const std::string& link, const std::string& target) {
+@@ -271,6 +272,12 @@ Target Resolve(const std::string& xbox_path, uint32_t root_handle) {
      // no Xbox name holds ':', and fs::path would take "D:" as a host drive
      for (auto& part : parts)
          if (part.find(':') != std::string::npos) return {};
@@ -17862,7 +18025,7 @@ index 5644ea7..6a5dd70 100644
      if (best->first == kCdRom)
          if (const Disc* disc = MountedDisc()) return {{}, true, disc->Find(parts)};
      return {MatchCase(best->second, parts).string()};
-@@ -299,6 +305,7 @@ uint32_t OpenOnDisc(const Disc::Entry* e, const std::string& name, uint32_t hand
+@@ -299,6 +306,7 @@ uint32_t OpenOnDisc(const Disc::Entry* e, const std::string& name, uint32_t hand
      W32(handle_out, NewHandle(f));
      IoStatus(iosb, kSuccess, 1);
      LOG_FIRST(400, "open %s", name.c_str());
@@ -17870,7 +18033,7 @@ index 5644ea7..6a5dd70 100644
      return kSuccess;
  }
  
-@@ -421,6 +428,7 @@ KERNEL_EXPORT(190, NtCreateFile, 9) {
+@@ -421,6 +429,7 @@ KERNEL_EXPORT(190, NtCreateFile, 9) {
      W32(handle_out, NewHandle(f));
      IoStatus(iosb, kSuccess, info);
      LOG_FIRST(400, "open %s", name.c_str());
@@ -17878,7 +18041,7 @@ index 5644ea7..6a5dd70 100644
      return kSuccess;
  }
  
-@@ -484,6 +492,7 @@ static uint32_t Transfer(const Args& a, bool write, uint32_t pages) {
+@@ -484,6 +493,7 @@ static uint32_t Transfer(const Args& a, bool write, uint32_t pages) {
          size_t done = f->entry ? MountedDisc()->Read(*f->entry, pos + n, HostPtr(at), chunk)
                        : write  ? std::fwrite(HostPtr(at), 1, chunk, f->fp)
                                 : std::fread(HostPtr(at), 1, chunk, f->fp);
@@ -17887,10 +18050,25 @@ index 5644ea7..6a5dd70 100644
          if (done < chunk) break;
      }
 diff --git a/runtime/kernel/kernel.h b/runtime/kernel/kernel.h
-index 163ea09..428f093 100644
+index 163ea09..6271ecb 100644
 --- a/runtime/kernel/kernel.h
 +++ b/runtime/kernel/kernel.h
-@@ -188,6 +188,15 @@ bool DeleteSymbolicLink(const std::string& link);
+@@ -5,6 +5,7 @@
+ #include <cstdint>
+ #include <cstring>
+ #include <deque>
++#include <filesystem>
+ #include <functional>
+ #include <memory>
+ #include <mutex>
+@@ -182,15 +183,24 @@ void QueueApc(Thread& t, uint32_t routine, uint32_t a1, uint32_t a2, uint32_t a3
+ std::vector<ThreadRef> Threads();
+ 
+ // files
+-void MountDefaults(const std::string& game_dir, const std::string& data_dir);
++void MountDefaults(const std::filesystem::path& game_dir, const std::string& data_dir);
+ bool CreateSymbolicLink(const std::string& link, const std::string& target);
+ bool DeleteSymbolicLink(const std::string& link);
  std::string QuerySymbolicLink(const std::string& link);
  std::string ResolvePath(const std::string& xbox_path, uint32_t root_handle);  // host path or empty
  bool ReadGameFile(const std::string& xbox_path, std::vector<uint8_t>& out);  // from a host folder or the disc image
@@ -17905,7 +18083,11 @@ index 163ea09..428f093 100644
 +inline std::function<std::string(const std::string& disc_path)> g_disc_file;
  
  // boot
- bool Boot(std::vector<uint8_t> xbe, const std::string& xbe_name, const std::string& game_dir, const std::string& data_dir);
+-bool Boot(std::vector<uint8_t> xbe, const std::string& xbe_name, const std::string& game_dir, const std::string& data_dir);
++bool Boot(std::vector<uint8_t> xbe, const std::string& xbe_name, const std::filesystem::path& game_dir, const std::string& data_dir);
+ [[noreturn]] void Shutdown(int code);
+ // the executable recompiled from an Xbox image path (D:\\default.xbe), null when there is none
+ const char* ImageExe(std::string xbe_path);
 diff --git a/runtime/kernel/xboxkrnl.cpp b/runtime/kernel/xboxkrnl.cpp
 index bec6e36..088429d 100644
 --- a/runtime/kernel/xboxkrnl.cpp
@@ -18956,10 +19138,10 @@ index 0000000..03053b4
 +}  // namespace gpu::linux_fsr
 diff --git a/runtime/linux/game_code.cpp b/runtime/linux/game_code.cpp
 new file mode 100644
-index 0000000..d3e0560
+index 0000000..71ece61
 --- /dev/null
 +++ b/runtime/linux/game_code.cpp
-@@ -0,0 +1,719 @@
+@@ -0,0 +1,723 @@
 +// Linux: the recompiled game code built on the player's PC (app/game_code.cpp's, on Windows). xbe_recomp translates
 +// each xbe of GameInfo::images to C++, clang compiles that and ld.lld links it into <exe>.so beside the executables,
 +// all from the compiler folder: the library has no C runtime of its own, and the names the executable overrides
@@ -19391,11 +19573,14 @@ index 0000000..d3e0560
 +}
 +
 +bool Build(std::vector<Target>& targets) {
++    SetupStatus("progress 0.1 Translating the game executable");
 +    Processes run;
 +    if (!Translate(targets, run)) return false;
 +    std::vector<Job> jobs;
 +    for (const Target& target : targets) AddJobs(*target.image, jobs);
++    SetupStatus("progress 0.2 Compiling the game for this PC");
 +    if (!Compile(jobs, run)) return false;
++    SetupStatus("progress 0.95 Linking the game code");
 +    g_progress.stage = Stage::Linking;
 +    for (const Target& target : targets)
 +        if (!Link(target, run)) return false;
@@ -19667,11 +19852,12 @@ index 0000000..d3e0560
 +    std::vector<Image> images = Images();
 +    std::vector<Target> stale = StaleTargets(game, images);
 +    for (const Target& target : stale) LOGR("Game code: building %s.so", target.image->exe.c_str());
-+    bool built = stale.empty() || BuildWithWindow(stale);
++    bool built = stale.empty() || (SetupOnly() ? Blocker(stale).empty() && Build(stale) : BuildWithWindow(stale));
 +    if (lock >= 0) close(lock);
 +    if (!built) return false;
 +    for (const Image& image : images)
 +        if (image.xbe == IMAGE_XBE && dispatch::Load(CodeLibrary(image))) return true;
++    if (SetupOnly()) return false;
 +    SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, linuxapp::Utf8(kGame.title).c_str(),
 +                             "The game's code could not be loaded, see the log in the logs folder.", nullptr);
 +    return false;
@@ -20108,10 +20294,10 @@ index 0000000..08dbd97
 +#endif
 diff --git a/runtime/linux/main.cpp b/runtime/linux/main.cpp
 new file mode 100644
-index 0000000..cb86ae3
+index 0000000..22acdb9
 --- /dev/null
 +++ b/runtime/linux/main.cpp
-@@ -0,0 +1,398 @@
+@@ -0,0 +1,399 @@
 +// Linux: the host's window and main loop (app/main.cpp's), on SDL. The main thread takes SDL's events: ImGui's input,
 +// the window messages GameInfo::message knows, controllers plugged in or out, the display settings; the game and
 +// the renderer run on threads of their own as on Windows.
@@ -20435,6 +20621,7 @@ index 0000000..cb86ae3
 +    std::string log = app::kGame.log;
 +    if (app::Instance() > 1) log += "-" + std::to_string(app::Instance());
 +    logx::Init((app::ExeDir() / "logs").string(), log, relaunched || handed_over);
++    if (app::SetupOnly()) return app::PrepareSelectedGame();
 +    app::Load();
 +    if (app::kGame.init) app::kGame.init();
 +    // SDL's video and events on this thread, the controllers' too
@@ -20487,7 +20674,7 @@ index 0000000..cb86ae3
 +    input::Init();
 +    if (app::kGame.window) app::kGame.window(window);
 +    std::string hdd = app::Instance() > 1 ? "hdd" + std::to_string(app::Instance()) : "hdd";
-+    if (!kernel::Boot(std::move(game.xbe), IMAGE_XBE, game.dir.string(), (app::ExeDir() / hdd).string())) {
++    if (!kernel::Boot(std::move(game.xbe), IMAGE_XBE, game.dir, (app::ExeDir() / hdd).string())) {
 +        MessageBoxW(nullptr, L"The game failed to start, see the log in the logs folder.", app::kGame.short_title,
 +                    MB_ICONERROR);
 +        return 1;

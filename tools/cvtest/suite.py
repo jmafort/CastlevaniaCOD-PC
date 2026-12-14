@@ -346,6 +346,7 @@ AREAS_BY_ROW = {
     "chart-specials": ("devils",), "chart-specials-eu": ("devils",),
     "title-loads": ("boot", "input-pad", "saves"), "title-endurance": ("boot", "input-pad"),
     "runner": ("runner",), "install-usa": ("install-update", "discs"), "install-eu": ("install-update", "discs"),
+    "recomplauncher": ("install-update", "discs", "settings-file", "saves"),
     "install-eu-folder": ("install-update", "discs"), "install-eu-de": ("install-update", "discs", "language"),
     "install-ptbr": ("install-update", "translation"), "launcher-ptbr": ("launcher", "translation"), "launcher-keep": ("launcher", "settings-file"),
     "install-dlss": ("install-update", "render-aa-upscale"), "update": ("install-update", "launcher"),
@@ -395,6 +396,8 @@ PATH_AREAS = {
     "tools/cvtest/devil_chart_cases.py": ("devils",),
     "tools/cvtest/return_memory.py": ("boot", "input-pad", "saves"),
     "tools/cvtest/runner_check.py": ("runner",), "tools/cvtest/install.py": ("install-update", "discs"),
+    "recomplauncher.json": ("install-update", "discs", "settings-file", "saves"),
+    "tools/cvtest/recomplauncher_test.py": ("install-update", "discs", "settings-file", "saves"),
     "tools/cvtest/launcher_test.py": ("launcher",), "tools/cvtest/launcher_play.py": ("launcher", "translation"),
     "tools/cvtest/launcher_keep.py": ("launcher", "settings-file"),
     "tools/cvtest/update_test.py": ("install-update",), "tools/cvtest/discs.py": ("discs",),
@@ -422,13 +425,13 @@ SMOKE = ("runner", "newgame", "newgame-eu")
 RELEASE_ROWS = (
     "texpack", "fps", "stick", "widescreen", "shadow", "warp", "rooms", "speed", "menu",  # SESSIONS usa
     "widescreen-eu", "rooms-eu",  # SESSIONS eu
-    "wide-1610", "lockon",  # SESSIONS wide, without the Executioner's widescreen
+    "wide-1610", "wide-ultra", "lockon",  # SESSIONS wide, without the Executioner's widescreen
     "save-usa", "load-save-eu", "translation", "lockon-ptbr", "lockon-eu-es", "pause-bars", "status-names-es",
     "subtitles", "dullahan-eu",
     "title-combo",  # 1.15: Back + Start back to the title in the same game, then Continue and Load (the core case)
     "quit-pad",  # issue 39: the menu's Quit game by controller, the game ended by itself with code 0 (about a minute)
     "download-core",  # 1.15.1 (issue 38): a download cut once continued, a 404 said, a close during a stall not waited
-    "install-usa", "install-eu", "update", "launcher", "discs")
+    "install-usa", "install-eu", "recomplauncher", "update", "launcher", "discs")
 
 
 def tier_of(test):
@@ -1270,6 +1273,9 @@ def tests():
         {"name": "install-usa", "cmd": [str(HERE / "install.py"), pkgs, str(d.get("usa", ""))], "quick": True,
          "needs": ["package", "usa"]},
         {"name": "install-eu", "cmd": [str(HERE / "install.py"), pkgs, str(d.get("eu", ""))], "needs": ["package", "eu"]},
+        {"name": "recomplauncher", "cmd": [str(HERE / "recomplauncher_test.py"), pkgs,
+                                          str(d.get("usa", "")), str(d.get("eu", ""))]
+         + ([str(d["folder"])] if d.get("folder") else []), "needs": ["package", "usa", "eu"]},
         # the European release from its extracted files and from the whole disc, played in German: Castlevania hands
         # it to CastlevaniaEU, whose own match is the European xbe, and the German file's message shows
         {"name": "install-eu-folder", "cmd": [str(HERE / "install.py"), pkgs, str(OUT / "eu-folder"),

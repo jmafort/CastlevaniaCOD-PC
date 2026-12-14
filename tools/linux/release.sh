@@ -106,6 +106,7 @@ patchelf --set-rpath '$ORIGIN' $PKG/lib/*.so.*
 cp /work/llvm/clang /work/llvm/ld.lld $PKG/compiler/
 cp $B/fonts/MaterialIcons-Regular.ttf /cache/P052-*.otf $PKG/fonts/
 cp $SRC/tools/release/README-linux.txt $PKG/README.txt
+cp $SRC/recomplauncher.json $PKG/recomplauncher.json
 # the release this package is, for the launcher's update check (its GitHub tag without the v): a folder without it is
 # a developer's build, which is never offered an update
 echo "$VERSION" > $PKG/version.txt

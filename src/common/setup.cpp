@@ -55,6 +55,7 @@ bool HasImage(const fs::path& assets) {
 
 // nothing to play: an assets folder to put the game in, opened for the player
 void AskForGame() {
+    if (!app::GameInput().empty()) return;  // FindGame validates the front end's selection, even with empty assets
     fs::path assets = FindAssets();
     std::error_code ec;
     if (!assets.empty() && (fs::exists(assets / IMAGE_XBE, ec) || HasImage(assets))) return;

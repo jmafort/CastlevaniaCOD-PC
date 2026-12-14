@@ -231,6 +231,17 @@ with the FFmpeg in `lib`, and anti-aliasing and upscaling are AMD FSR 3, built i
 desktop with HDR on, on Wayland: KDE Plasma 6, GNOME 48 or later, or a Steam Deck's game mode (gamescope). Frame
 generation is Windows only for now: AMD's and NVIDIA's libraries are Windows ones.
 
+### RecompLauncher
+
+Both downloads include [recomplauncher.json](recomplauncher.json) beside the game. In
+[RecompLauncher](https://recomplauncher.com/), use **Easy Setup** and select your USA or European Xbox ISO
+or the extracted folder containing `default.xbe`, `data`, `movie` and `sound`. Setup checks the game version
+and builds the game code locally. Keep your copy where it is. Play reads it directly each time.
+
+RecompLauncher edits the same `castlevania.toml` as the included launcher and F10. It can back up the saves in
+`hdd/E/UDATA/4b4e002d`. Logs, mods, textures and HD movies stay in their usual folders beside the game.
+If you skip Easy Setup or start the game on its own, put your copy in `assets` as described above.
+
 ### Windows or Antivirus Warnings
 
 The port's programs are not code-signed (a certificate costs money every year, and this is a free hobby project), and

@@ -48,6 +48,7 @@ for %%f in (msvcp140 vcruntime140 vcruntime140_1) do (
     copy /y "%VCRT%\%%f.dll" "%PKG%\compiler\" >nul
 )
 copy /y tools\release\README.txt "%PKG%\README.txt" >nul
+copy /y recomplauncher.json "%PKG%\recomplauncher.json" >nul || goto :fail
 copy /y LICENSE "%PKG%\LICENSE.txt" >nul
 rem the release this package is, for the launcher's update check (its GitHub tag without the v): a folder without it
 rem is a developer's build, which is never offered an update

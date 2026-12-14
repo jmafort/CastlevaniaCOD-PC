@@ -1,0 +1,412 @@
+{
+  "$schema": "https://recomplauncher.com/schema/recomplauncher.json",
+  "format": 1,
+  "repo": "jmafort/CastlevaniaCOD-PC",
+  "inputs": [
+    {
+      "id": "game",
+      "label": "Castlevania: Curse of Darkness (original Xbox, USA or Europe)",
+      "help": "Choose your .iso or the extracted folder with default.xbe, data, movie and sound. Keep the copy in place after setup.",
+      "formats": [
+        {
+          "type": "file",
+          "extensions": [
+            "iso"
+          ]
+        },
+        {
+          "type": "folder"
+        }
+      ],
+      "check": {
+        "file": "default.xbe",
+        "xdvdfs": "default.xbe"
+      }
+    }
+  ],
+  "prepare": {
+    "program": [
+      "Castlevania.exe",
+      "Castlevania"
+    ],
+    "env": {
+      "XBE_GAME_PATH": "{input:game}",
+      "XBE_PREPARE_ONLY": "1"
+    },
+    "label": "Build the game code locally from your Xbox copy"
+  },
+  "start": {
+    "program": [
+      "Castlevania.exe",
+      "Castlevania"
+    ],
+    "env": {
+      "XBE_GAME_PATH": "{input:game}"
+    }
+  },
+  "system": {
+    "windows": {
+      "version": "10",
+      "graphics": {
+        "d3d12": "11_0"
+      }
+    },
+    "linux": {
+      "glibc": "2.35"
+    }
+  },
+  "config": [
+    {
+      "id": "main",
+      "format": "toml",
+      "file": [{ "path": "{install}/castlevania.toml" }]
+    }
+  ],
+  "saves": [
+    "{install}/hdd/E/UDATA/4b4e002d"
+  ],
+  "folders": {
+    "logs": [{ "path": "{install}/logs" }],
+    "mods": [{ "path": "{install}/mods" }],
+    "textures": [{ "path": "{install}/textures" }],
+    "movies": [{ "path": "{install}/movies" }]
+  },
+  "actions": [
+    {
+      "id": "mods",
+      "label": "Open Mods Folder",
+      "open": "mods"
+    },
+    {
+      "id": "textures",
+      "label": "Open Textures Folder",
+      "open": "textures"
+    },
+    {
+      "id": "movies",
+      "label": "Open Movies Folder",
+      "open": "movies"
+    }
+  ],
+  "settings": [
+    {
+      "id": "display_mode",
+      "label": "Window mode",
+      "group": "Display",
+      "defaults": { "display_mode": "\"borderless\"" },
+      "choices": [
+        { "label": "Borderless", "set": { "display_mode": "\"borderless\"" } },
+        { "label": "Fullscreen", "set": { "display_mode": "\"fullscreen\"" } },
+        { "label": "Windowed", "set": { "display_mode": "\"windowed\"" } }
+      ]
+    },
+    {
+      "id": "render_percent",
+      "label": "Render scale",
+      "group": "Display",
+      "defaults": { "render_percent": "100" },
+      "choices": [
+        { "label": "50%", "set": { "render_percent": "50" } },
+        { "label": "75%", "set": { "render_percent": "75" } },
+        { "label": "100%", "set": { "render_percent": "100" } },
+        { "label": "150%", "set": { "render_percent": "150" } },
+        { "label": "200%", "set": { "render_percent": "200" } }
+      ]
+    },
+    {
+      "id": "vsync",
+      "label": "VSync",
+      "group": "Display",
+      "defaults": { "vsync": "true" },
+      "choices": [
+        { "label": "Off", "set": { "vsync": "false" } },
+        { "label": "On", "set": { "vsync": "true" } }
+      ]
+    },
+    {
+      "id": "fps_counter",
+      "label": "Show frame rate",
+      "group": "Display",
+      "defaults": { "fps_counter": "false" },
+      "choices": [
+        { "label": "Off", "set": { "fps_counter": "false" } },
+        { "label": "On", "set": { "fps_counter": "true" } }
+      ]
+    },
+    {
+      "id": "pause_on_focus_loss",
+      "label": "Pause when inactive",
+      "group": "Display",
+      "defaults": { "pause_on_focus_loss": "false" },
+      "choices": [
+        { "label": "Off", "set": { "pause_on_focus_loss": "false" } },
+        { "label": "On", "set": { "pause_on_focus_loss": "true" } }
+      ]
+    },
+    {
+      "id": "anisotropic_filtering",
+      "label": "Anisotropic filtering",
+      "group": "Display",
+      "defaults": { "anisotropic_filtering": "0" },
+      "choices": [
+        { "label": "Game default", "set": { "anisotropic_filtering": "0" } },
+        { "label": "2×", "set": { "anisotropic_filtering": "2" } },
+        { "label": "4×", "set": { "anisotropic_filtering": "4" } },
+        { "label": "8×", "set": { "anisotropic_filtering": "8" } },
+        { "label": "16×", "set": { "anisotropic_filtering": "16" } }
+      ]
+    },
+    {
+      "id": "widescreen",
+      "label": "Widescreen",
+      "group": "View",
+      "help": "Auto follows the selected output resolution or desktop aspect ratio.",
+      "defaults": {
+        "widescreen": "true",
+        "widescreen_aspect": "169"
+      },
+      "choices": [
+        { "label": "Off (4:3)", "set": { "widescreen": "false" } },
+        { "label": "16:9", "set": { "widescreen": "true", "widescreen_aspect": "169" } },
+        { "label": "16:10", "set": { "widescreen": "true", "widescreen_aspect": "1610" } },
+        { "label": "21:9", "set": { "widescreen": "true", "widescreen_aspect": "219" } },
+        { "label": "32:9", "set": { "widescreen": "true", "widescreen_aspect": "329" } },
+        { "label": "Auto", "set": { "widescreen": "true", "widescreen_aspect": "1" } }
+      ]
+    },
+    {
+      "id": "hud_edges",
+      "label": "HUD at screen edges",
+      "group": "View",
+      "when": {
+        "widescreen": "true"
+      },
+      "defaults": { "hud_edges": "true" },
+      "choices": [
+        { "label": "Off", "set": { "hud_edges": "false" } },
+        { "label": "On", "set": { "hud_edges": "true" } }
+      ]
+    },
+    {
+      "id": "menu_spread",
+      "label": "Spread pause menu columns",
+      "group": "View",
+      "when": {
+        "widescreen": "true"
+      },
+      "defaults": { "menu_spread": "true" },
+      "choices": [
+        { "label": "Off", "set": { "menu_spread": "false" } },
+        { "label": "On", "set": { "menu_spread": "true" } }
+      ]
+    },
+    {
+      "id": "button_layout",
+      "label": "Button layout",
+      "group": "Controls",
+      "defaults": { "button_layout": "0" },
+      "choices": [
+        { "label": "Xbox", "set": { "button_layout": "0" } },
+        { "label": "PS2", "set": { "button_layout": "1" } }
+      ]
+    },
+    {
+      "id": "ps2_stick",
+      "label": "PS2 stick response",
+      "group": "Controls",
+      "defaults": { "ps2_stick": "true" },
+      "choices": [
+        { "label": "Off", "set": { "ps2_stick": "false" } },
+        { "label": "On", "set": { "ps2_stick": "true" } }
+      ]
+    },
+    {
+      "id": "mouse_camera",
+      "label": "Mouse camera",
+      "group": "Controls",
+      "defaults": { "mouse_camera": "false" },
+      "choices": [
+        { "label": "Off", "set": { "mouse_camera": "false" } },
+        { "label": "On", "set": { "mouse_camera": "true" } }
+      ]
+    },
+    {
+      "id": "invert_camera_x",
+      "label": "Invert horizontal camera",
+      "group": "Controls",
+      "defaults": { "invert_camera_x": "false" },
+      "choices": [
+        { "label": "Off", "set": { "invert_camera_x": "false" } },
+        { "label": "On", "set": { "invert_camera_x": "true" } }
+      ]
+    },
+    {
+      "id": "invert_camera_y",
+      "label": "Invert vertical camera",
+      "group": "Controls",
+      "defaults": { "invert_camera_y": "false" },
+      "choices": [
+        { "label": "Off", "set": { "invert_camera_y": "false" } },
+        { "label": "On", "set": { "invert_camera_y": "true" } }
+      ]
+    },
+    {
+      "id": "title_combo",
+      "label": "Hold Back and Start to return to title",
+      "group": "Controls",
+      "defaults": { "title_combo": "false" },
+      "choices": [
+        { "label": "Off", "set": { "title_combo": "false" } },
+        { "label": "On", "set": { "title_combo": "true" } }
+      ]
+    },
+    {
+      "id": "speed_up",
+      "label": "Speed-up with R3 or Tab",
+      "group": "Controls",
+      "defaults": { "speed_up": "2" },
+      "choices": [
+        { "label": "Off", "set": { "speed_up": "0" } },
+        { "label": "2×", "set": { "speed_up": "2" } },
+        { "label": "4×", "set": { "speed_up": "4" } }
+      ]
+    },
+    {
+      "id": "sprint",
+      "label": "Hector’s sprint",
+      "group": "Game",
+      "defaults": { "sprint": "0" },
+      "choices": [
+        { "label": "Off", "set": { "sprint": "0" } },
+        { "label": "1.25×", "set": { "sprint": "125" } },
+        { "label": "1.5×", "set": { "sprint": "150" } },
+        { "label": "2×", "set": { "sprint": "200" } }
+      ]
+    },
+    {
+      "id": "sprint_stays",
+      "label": "Keep sprint active after stopping",
+      "group": "Game",
+      "defaults": { "sprint_stays": "false" },
+      "choices": [
+        { "label": "Off", "set": { "sprint_stays": "false" } },
+        { "label": "On", "set": { "sprint_stays": "true" } }
+      ]
+    },
+    {
+      "id": "devil_chart_progress",
+      "label": "Devil chart progress",
+      "group": "Game",
+      "defaults": { "devil_chart_progress": "false" },
+      "choices": [
+        { "label": "Off", "set": { "devil_chart_progress": "false" } },
+        { "label": "On", "set": { "devil_chart_progress": "true" } }
+      ]
+    },
+    {
+      "id": "evo_crystals",
+      "label": "Evo Crystal multiplier",
+      "group": "Game",
+      "defaults": { "evo_crystals": "1" },
+      "choices": [
+        { "label": "1×", "set": { "evo_crystals": "1" } },
+        { "label": "2×", "set": { "evo_crystals": "2" } },
+        { "label": "4×", "set": { "evo_crystals": "4" } },
+        { "label": "8×", "set": { "evo_crystals": "8" } }
+      ]
+    },
+    {
+      "id": "skeleton_no_exp",
+      "label": "Level 1 Skeletons give no EXP",
+      "group": "Game",
+      "defaults": { "skeleton_no_exp": "false" },
+      "choices": [
+        { "label": "Off", "set": { "skeleton_no_exp": "false" } },
+        { "label": "On", "set": { "skeleton_no_exp": "true" } }
+      ]
+    },
+    {
+      "id": "lament_save",
+      "label": "Lament of Innocence bonus",
+      "group": "Game",
+      "defaults": { "lament_save": "false" },
+      "choices": [
+        { "label": "Off", "set": { "lament_save": "false" } },
+        { "label": "On", "set": { "lament_save": "true" } }
+      ]
+    },
+    {
+      "id": "volume",
+      "label": "Master volume",
+      "group": "Audio",
+      "defaults": { "volume": "100" },
+      "choices": [
+        { "label": "0%", "set": { "volume": "0" } },
+        { "label": "25%", "set": { "volume": "25" } },
+        { "label": "50%", "set": { "volume": "50" } },
+        { "label": "75%", "set": { "volume": "75" } },
+        { "label": "100%", "set": { "volume": "100" } }
+      ]
+    },
+    {
+      "id": "music_volume",
+      "label": "Music",
+      "group": "Audio",
+      "defaults": { "music_volume": "100" },
+      "choices": [
+        { "label": "0%", "set": { "music_volume": "0" } },
+        { "label": "25%", "set": { "music_volume": "25" } },
+        { "label": "50%", "set": { "music_volume": "50" } },
+        { "label": "75%", "set": { "music_volume": "75" } },
+        { "label": "100%", "set": { "music_volume": "100" } }
+      ]
+    },
+    {
+      "id": "effects_volume",
+      "label": "Sound effects",
+      "group": "Audio",
+      "defaults": { "effects_volume": "100" },
+      "choices": [
+        { "label": "0%", "set": { "effects_volume": "0" } },
+        { "label": "25%", "set": { "effects_volume": "25" } },
+        { "label": "50%", "set": { "effects_volume": "50" } },
+        { "label": "75%", "set": { "effects_volume": "75" } },
+        { "label": "100%", "set": { "effects_volume": "100" } }
+      ]
+    },
+    {
+      "id": "texture_pack",
+      "label": "HD textures",
+      "group": "Optional packs",
+      "defaults": { "texture_pack": "true" },
+      "choices": [
+        { "label": "Off", "set": { "texture_pack": "false" } },
+        { "label": "On", "set": { "texture_pack": "true" } }
+      ]
+    },
+    {
+      "id": "hd_movies",
+      "label": "HD movies",
+      "group": "Optional packs",
+      "defaults": { "hd_movies": "true" },
+      "choices": [
+        { "label": "Off", "set": { "hd_movies": "false" } },
+        { "label": "On", "set": { "hd_movies": "true" } }
+      ]
+    },
+    {
+      "id": "movie_view",
+      "label": "Movie framing",
+      "group": "Optional packs",
+      "when": {
+        "hd_movies": "true"
+      },
+      "defaults": { "movie_view": "1" },
+      "choices": [
+        { "label": "Original", "set": { "movie_view": "0" } },
+        { "label": "Fit", "set": { "movie_view": "1" } },
+        { "label": "Fill", "set": { "movie_view": "2" } }
+      ]
+    }
+  ]
+}
