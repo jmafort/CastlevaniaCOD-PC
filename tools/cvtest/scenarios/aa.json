@@ -71,8 +71,14 @@
         ]
       },
       "expect": [
-        "aa.kind == 0"
+        "aa.kind == 0",
+        "not found(log, 'idle targets given back')"
       ]
+    },
+    {
+      "press": "0f:wait:130f",
+      "note": "Keep AA off past the grace period and exercise a fresh FSR context on return",
+      "expect": ["aa.kind == 0", "found(log, 'idle targets given back at 1280x720')"]
     },
     {
       "press": "0:set=antialiasing=1,0:set=upscaling=3,0f:wait:60f",
@@ -100,6 +106,7 @@
       "expect": [
         "aa.kind == 1",
         "aa.drawn == [640, 360]",
+        "found(log, 'AMD FSR at 1280x720')",
         "aa.output == [1280, 720]",
         "found(runlog, r'upscaling: the 3D drawn at 640x360, made up to 1280x720')",
         "screen.edges.wall < shots['fsr'].edges.wall * 0.85"

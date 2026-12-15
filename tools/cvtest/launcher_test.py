@@ -493,7 +493,8 @@ def main():
     results.append(result("one disc: Play, no list of releases", errors))
     s = settings(pkg)
     errors = [f"{key} is {s.get(key)!r}, not {value!r}" for key, value in (("ray_tracing_quality", 3),
-              ("settings_version", 1), ("width", 960), ("launcher_keep_open", True)) if s.get(key) != value]
+              ("dlss_ray_reconstruction", True), ("settings_version", 1), ("width", 960), ("launcher_keep_open", True))
+              if s.get(key) != value]
     set_settings(pkg, ray_tracing_quality=0)  # a handheld's, by hand, once the file is this release's
     la = Launcher(pkg, env, out)
     la.close()
@@ -517,6 +518,12 @@ def main():
         Path(str(la.state) + ".scroll").write_text("end", encoding="utf-8")
         moved = wait(lambda: (la.read().get("controls", {}).get(top) or own[top])[1] < own[top][1] - 40, 5)
         la.shot("graphics-scrolled")
+        if not LINUX:
+            # Direct navigation can name an inactive control. It must keep the saved choice with tracing off.
+            if not la.click("dlssrr"):
+                errors.append("no Ray Reconstruction control on Graphics")
+            elif wait(lambda: settings(pkg).get("dlss_ray_reconstruction") is False, 0.5):
+                errors.append("Ray Reconstruction changed while ray tracing was off")
         if not moved:
             errors.append("the Graphics page did not scroll")
         elif not la.click_until("page.3", lambda: la.read().get("page") == 3):
@@ -593,8 +600,8 @@ def main():
     set_settings(pkg, launcher_language="en")
     results.append(result("every page in every language opens with its controls (page-<language>-<page>.png)", errors))
 
-    # the settings it writes, and Reset to defaults
-    set_settings(pkg, release=EU)
+    # An explicit opt-out survives saves on a system without the optional plug-in, until Reset to defaults.
+    set_settings(pkg, release=EU, dlss_ray_reconstruction=False)
     errors = []
     checks = [("display", "mode.1", "display_mode", "borderless"), ("display", "mode.2", "display_mode", "windowed"),
               ("graphics", "scale.0", "render_percent", 50), ("graphics", "aniso.3", "anisotropic_filtering", 8),
@@ -613,11 +620,13 @@ def main():
             la = Launcher(pkg, env, out, ["--page", page])
         if not la.set_by_click(control, lambda: settings(pkg).get(key) == value):
             errors.append(f"{control} on {page}: {key} is {settings(pkg).get(key)!r}, not {value!r}")
+    if settings(pkg).get("dlss_ray_reconstruction") is not False:
+        errors.append("changing unrelated settings lost the Ray Reconstruction opt-out")
     if not la.set_by_click("Reset to defaults", lambda: settings(pkg).get("render_percent") == 100):
         errors.append("Reset to defaults did not put render_percent back")
     s = settings(pkg)
     for key, value in (("display_mode", "borderless"), ("widescreen", True), ("widescreen_aspect", 169),
-                       ("render_percent", 100),
+                       ("render_percent", 100), ("dlss_ray_reconstruction", True),
                        ("anisotropic_filtering", 0), ("fps_counter", False), ("evo_crystals", 1), ("button_layout", 0),
                        ("sprint_stays", False), ("devil_chart_progress", False), ("skeleton_no_exp", False),
                        ("launcher_language", "en"), ("release", EU)):

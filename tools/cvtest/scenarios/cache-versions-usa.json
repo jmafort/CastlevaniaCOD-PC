@@ -3,6 +3,7 @@
  "after": "newgame.json",
  "perf": true,
  "shader_cache": "versions",
+ "env": {"XBE_VERTEX_WARMUP": "0"},
  "note": "The disk shader cache across both releases, first of three runs in one cache of their own (out/test/shader-cache/versions, emptied by suite.py before this one; never the suite's global one): the USA release's new game to the courtyard, its cache empty, compiles its shaders and keeps each as a file named by its key (cache.before, cache.now: cvtest.py). cache-versions-eu.json then plays the European release on that cache, and cache-versions-usa-warm.json the USA one again.",
  "steps": [
   {

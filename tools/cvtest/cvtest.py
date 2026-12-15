@@ -40,7 +40,9 @@ A scenario is JSON:
                                           step): an until still waiting at it fails, as does a step it ends in
    "why": "<expression>",                 optional: every until's "why" (below) that has none of its own
    "perf": true,                          optional: the SDK's timings (XBE_PERF, a log line set each second): a
-                                          step's own, those of the seconds it played, are its perf, in the report
+                                          step's own, those of the seconds it played, are its perf, in the report.
+                                          Where timestamps are available, perf.gpu_ms and the gpu_* breakdown
+                                          in results.json time GPU work per game frame, in milliseconds.
    "shader_cache": "<name>",              optional: compiled shaders kept in out/test/shader-cache/<name> for the
                                           next run with that name (a run's own, so cold, when left out)
    "judge": "gpt-6-luna",                optional: every screenshot judged (judge.py; a step's "judge": false
@@ -194,9 +196,9 @@ last drew them (a drop-down's choices while it is open: "aniso.4x" in menu_contr
 then (rows, sections, choices, notes, help, in the language it speaks: "Fog" in menu_texts), menu_places each
 control's rectangle in the window's pixels and the menu's own as "menu" (x0, y0, x1, y1), and release "usa" or "eu". With
 "shader_cache", cache.before is its folder's compiled shaders' files (their keys' names) as the game found them and
-cache.now as they are at the check (len(cache.now) - len(cache.before) == total(runlog, r"(\d+) shaders compiled")).
-cache.unchanged checks that every original shader still has the same SHA-256. A
-field the game did not report is None.
+cache.now as they are at the check. With background preparation off, the difference is the number of shader files
+compiled on demand. cache.platform is "windows" or "linux". cache.unchanged checks that every original shader
+still has the same SHA-256. A field the game did not report is None.
 
 Each step also fails when the game exits, a command does not finish in time, or the log has a new error or guest
 trap. On Linux CV_WAYLAND=1 plays on a headless Weston of the run's own instead of its X display (SDL's Wayland
@@ -1120,7 +1122,8 @@ def value(expr, state, prev, screen, step, settings=None, shots=None, extra=None
     """the expression's value over the state and the rest as holds sees them (its exceptions raised)"""
     names = {k: view(v) for k, v in (state or {}).items()}
     if (folder := SHADER_CACHE["dir"]) and "cache" in expr:
-        cache = {"before": SHADER_CACHE["before"], "now": cache_files(folder)}
+        cache = {"before": SHADER_CACHE["before"], "now": cache_files(folder),
+                 "platform": "linux" if LINUX else "windows"}
         if "cache.unchanged" in expr:
             cache["unchanged"] = all(name in cache["now"] and cache_digest(folder, name) == digest
                                      for name, digest in SHADER_CACHE["digests"].items())
@@ -1584,6 +1587,15 @@ PERF = [  # the SDK's perf lines (runtime/gpu/d3d12.cpp LogPerf), the figures ke
      r"([\d.]+) MB, ([\d.]+) new tex, ([\d.]+) new targets, ([\d.]+) target uploads, ([\d.]+) shrinks, ([\d.]+) "
      r"read-backs ([\d.]+) late", ("draws", "raw_draws", "kverts", "upload_mb", "tex_uploads", "tex_mb", "new_tex",
                                    "new_targets", "target_uploads", "shrinks", "readbacks", "late")),
+    # Older builds labelled the whole lighting interval "ambient occlusion" too. The later, narrow
+    # interval is AO alone. The AA interval includes the copy or draw back into the game target.
+    (r"perf: GPU per frame ([\d.]+) ms: 3D ([\d.]+), motion and depth ([\d.]+), "
+     r"(?:ambient occlusion|lighting and occlusion) ([\d.]+), anti-aliasing ([\d.]+), after it \(UI, output\) ([\d.]+) "
+     r"\| the ray tracing's parts: scene and guides [\d.]+ \(the scene built ([\d.]+), the guides ([\d.]+)\), "
+     r"ambient occlusion ([\d.]+), bounce lighting ([\d.]+), reflections and water ([\d.]+), light shafts ([\d.]+)",
+     ("gpu_ms", "gpu_3d", "gpu_motion_depth", "gpu_lighting", "gpu_aa", "gpu_output", "gpu_scene", "gpu_guides",
+      "gpu_ao", "gpu_bounce", "gpu_reflections", "gpu_shafts")),
+    (r"of those: AO filter ([\d.]+), AA writeback ([\d.]+)", ("gpu_ao_filter", "gpu_aa_writeback")),
 ]
 
 

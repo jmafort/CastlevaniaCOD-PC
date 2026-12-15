@@ -68,7 +68,7 @@ On top of Pazzi7054's port:
   found (with Panda_Venom and Stan21's pack, 96.8% of what the game draws gets an HD picture); cut-out pictures keep
   clean edges at every distance; a tool makes HD pictures for the textures a pack lacks; and the launcher shows
   whether you have a pack, with a switch for it, which the settings menu has too, while playing.
-- **No stutter the first time an effect is drawn** - compiled shaders are kept on disk between sessions.
+- **Shader cache** - the game keeps compiled shaders on disk and reuses them in later sessions.
 - **Anisotropic filtering without a pack** - it sharpens the game's own textures too.
 - **PS2 button layout** - the PS2's button icons and shoulder buttons, as an option.
 - **Lament of Innocence bonus** - the Moai the PS2 game gave for a Lament of Innocence save, as an option.
@@ -512,20 +512,28 @@ The F10 menu greys out settings that have no effect and keeps their values for w
 Sharpening works with FSR or TAA. DLSS leaves it off. Lighting strength requires full ray tracing, so it stays
 grey when only ambient occlusion is traced.
 
+For full-speed play, check that the game can sustain **60 FPS** with frame generation off. Test in a busy room
+while turning the camera. Save rooms turn off ambient occlusion and can run faster. Frame generation adds
+in-between images and uses some GPU time. The game still needs to finish each update in about 16.7 ms.
+
 - **Native Direct3D 12 Renderer** - The game's Direct3D 8 calls, fixed function stages and paletted textures are
   drawn natively.
-- **Render Scale** - 50% to 200% of the output height; above 100% supersamples.
+- **Render Scale** - 50% to 200% of the output height. Above 100% the game supersamples. At 200% both dimensions
+  double, so the image has four times as many pixels. DLSS or FSR can start from a smaller 3D scene, but still
+  have to produce that large image. If the game slows down at 200%, try 150% or 100% before reducing texture
+  quality. The texture size limit only affects pictures larger than that limit.
 - **Anisotropic Filtering** - Up to 16x, on the game's own textures too: they have no mip levels, so a floor or
   wall seen at an angle shimmers in the distance without it; with the HD pack, whose pictures have mip levels,
   it keeps them sharp there instead.
 - **Ambient Occlusion** - Soft shadow where surfaces meet: in corners, between stones, under ledges and where feet
   touch the floor (`ambient_occlusion`: 0 off, 1 low, 2 high). It is worked out from the 3D's depth before the
   anti-aliasing smooths it. It also works with anti-aliasing off.
-- **Ray Tracing** - Off by default. On a graphics card with DirectX ray tracing (DXR 1.1: NVIDIA GeForce RTX, AMD
-  Radeon RX 6000 or newer, Intel Arc), on Windows, rays through the room itself (`ray_tracing`: 0 off, 1 ambient
-  occlusion, 5 ray tracing, the path traced lighting below; bits 1 and 4; launcher Graphics page or the in-game menu;
-  anti-aliasing on). Reflections (bit 2) are no longer offered: an
-  older setting of 7, lighting and reflections, is read as 5. Each frame, the vertices the game's own draws put on
+- **Ray Tracing** - Off by default. Requires Windows, anti-aliasing and a DXR 1.1 graphics card such as an NVIDIA
+  GeForce RTX, AMD Radeon RX 6000 or newer, or Intel Arc. In the launcher, choose **AO only** to trace ambient
+  occlusion or **Full** to add path-traced lighting. In F10, these choices are **Ambient occlusion** and
+  **Ray tracing**. They correspond to `ray_tracing` values 1 and 5. Off is 0. Traced ambient occlusion needs
+  the separate **Ambient occlusion** setting on Low or High. Full lighting works with it off.
+  The game reads the old setting of 7 (lighting and reflections) as 5. Each frame, the vertices the game's own draws put on
   the screen are gathered into an acceleration structure (the world as drawn, characters posed as they are), with
   each draw's picture and texture pack material. Cut-outs (railings, leaves, grates) are seen through where their
   pictures are.
@@ -602,14 +610,21 @@ grey when only ambient occlusion is traced.
     occlusion. A character to the rays is a draw by a skinned program, and Hector's sash and the tails of his coat
     besides, cloth the game moves itself and draws as plain meshes: as meshes of the room's they threw red light on
     the floor under him and trailed it as he walked.
-  - *Denoising*: with anti-aliasing on NVIDIA DLSS (any GeForce RTX), DLSS Ray Reconstruction takes over from it and
-    cleans the rays' grain as it anti-aliases. Each frame it is given what every pixel's surface is, traced through
+  - **DLSS Ray Reconstruction** is on by default when available. In the launcher or F10 menu, open **Graphics**
+    and look under **Lighting and detail**. Turn it off to use the built-in filters while keeping ray tracing
+    and DLSS anti-aliasing or upscaling. This can be considerably faster. Compare fine details in motion.
+    The switch is available on Windows with NVIDIA DLSS and an active ray-traced effect. For traced ambient
+    occlusion alone, set Ambient occlusion to Low or High. If you just selected DLSS in the game, it may need
+    a restart first. The game keeps your choice (`dlss_ray_reconstruction` in `castlevania.toml`) even when
+    the switch is greyed out. It works independently of frame generation.
+  - *Denoising* with Ray Reconstruction reduces the rays' grain as DLSS anti-aliases.
+    Each frame it is given what every pixel's surface is, traced through
     the room at the 3D's full size: its picture's colour, its normal (bent by a texture pack's normal map), roughness
     and specular colour, and how far its reflection's ray went. It takes the light as the frame's colour over the
     surface's own, so the bounce lighting's haze is smoothed while the stone's carving stays as sharp as its picture.
     It needs Streamline's DLSS-RR files (`sl.dlss_d.dll`, `nvngx_dlssd.dll`), which the launcher's DLSS download now
     brings with the rest (a download from before asks to be made again).
-    With AMD FSR (any card), or DLSS without those files, the port's own denoiser takes all three before the
+    With AMD FSR or with Ray Reconstruction off or unavailable, the port's own denoiser takes all three before the
     anti-aliasing. The bounce lighting and the ambient occlusion go through the port's own with Ray Reconstruction
     too: the lights' samples left to it alone flickered on the walls they lit, and the ambient occlusion's grain (8
     rays a pixel at half size) changed with the camera's every turn in the Abandoned Castle's save room, where every
@@ -698,13 +713,16 @@ grey when only ambient occlusion is traced.
 - **Ambient Occlusion** - Off by default. Soft shadow where surfaces meet, Low or High, from the 3D's depth: with
   anti-aliasing it is smoothed over the frames too. By Calm-Consideration41.
 - **Frame Generation** (Windows) - A frame made between each two the game draws, AMD FSR 3 on any graphics card or
-  NVIDIA DLSS on a GeForce RTX 40 or 50, from the next start: about twice the frames reach the screen while the game
-  keeps its 60. On a screen whose refresh is not a multiple of 120 Hz (60, 144, 165) its frames go without v-sync,
-  as with it AMD's would hold the game under 60 and slow its play; a G-SYNC or FreeSync screen shows them without
-  tearing. By Calm-Consideration41.
+  NVIDIA DLSS on a GeForce RTX 40 or 50, from the next start. With enough GPU time this can turn 60 game frames
+  into about 120 frames for display. At refresh rates such as 60, 144 and 165 Hz the game disables v-sync during
+  generation to avoid slowing gameplay. G-SYNC or FreeSync can help prevent tearing. By Calm-Consideration41.
 - **Material Maps and Surface Depth** - See [HD Textures](#hd-textures). By Calm-Consideration41.
-- **Shader Cache** - Shaders compiled while playing are kept in `cache\shaders` beside the game, so later sessions
-  do not stutter the first time an effect is drawn.
+- **Shader Cache** - The game keeps compiled shaders in `cache\shaders` beside the game. On Windows, the game
+  prepares common vertex shaders from your own game files during the opening screens, even on your first
+  launch. If you start with full ray tracing enabled, it also prepares lighting pipelines. You can play while
+  this runs. New effects and rooms can still pause briefly while other shaders compile. Keep the cache so
+  the game can reuse them. The launcher can also prepare previously recorded graphics pipelines for a new
+  card or driver.
 
 ### General
 - **FPS Counter** - Optional, in the corner.
@@ -921,9 +939,9 @@ Not on Linux:
   light and light shafts, and NVIDIA DLSS Ray Reconstruction. The Linux build draws through vkd3d, which has no
   DirectX ray tracing.
 - **Frame generation**, by AMD FSR 3 or NVIDIA DLSS (and NVIDIA Reflex with it).
-- **Shaders prepared ahead**: on Windows the launcher makes the game's pipelines for your graphics card before its
-  first start. On Linux the game makes each as it first needs it, which can stutter the first time a room or an effect
-  shows.
+- **Shaders prepared ahead**. Windows can prepare common vertex shaders on first start and previously recorded
+  graphics pipelines on later starts. On Linux the game makes each pipeline as it first needs it, which can
+  cause a pause when a room or an effect first appears.
 
 On Linux, but less tested:
 - **AMD FSR 3** anti-aliasing and upscaling: tested in WSL only.

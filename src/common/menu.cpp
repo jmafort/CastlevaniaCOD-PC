@@ -77,6 +77,7 @@ uint32_t g_ambient_occlusion = 0;
 // ray tracing over the frame's 3D (gpu::g_ray_tracing), bits: 1 its ambient occlusion ray traced, 2 reflections, 4
 // bounce lighting. The menus offer 0 off, 1 ambient occlusion and 5 lighting (with it); reflections are not offered
 uint32_t g_ray_tracing = 0;
+bool g_dlss_rr = true;  // keep the previous automatic denoiser unless the player opts out
 // how strongly ray tracing's bounce lighting shows, percent (gpu::g_rt_lighting_strength): 100 keeps each room as bright
 // as the game made it, its light from where the rays say; 0 none of it
 uint32_t g_rt_lighting = 100;
@@ -365,7 +366,9 @@ bool SlotButton(const std::string& text, const std::string& id) {
 }
 
 bool Check(const char* id, bool* v) {
-    bool changed = ImGui::Checkbox(id, v);
+    bool next = *v;
+    bool changed = ImGui::Checkbox(id, &next) && !(ImGui::GetItemFlags() & ImGuiItemFlags_Disabled);
+    if (changed) *v = next;
     Mark(id);
     Track();
     return changed;
@@ -703,6 +706,19 @@ void GraphicsTab(bool& save) {
             Note(T("needs Ray tracing"));
         }
     }
+#ifdef _WIN32
+    const bool tracing = lighting || (aa && rays && (g_ray_tracing & gpu::kRtAmbientOcclusion) && g_ambient_occlusion);
+    const bool wants_rr = tracing && g_antialias == 2 && running == 2;
+    const bool rr_ready = gpu::g_dlss_rr_available.load(std::memory_order_relaxed);
+    ImGui::BeginDisabled(!wants_rr || !rr_ready);
+    Row(T("DLSS Ray Reconstruction"),
+        T("Uses NVIDIA's AI to reduce noise in ray-traced effects. Turn it off to use the built-in filters instead. "
+          "This can improve performance without turning off ray tracing or DLSS."));
+    save |= Check("##dlssrr", &g_dlss_rr);
+    ImGui::EndDisabled();
+    if (!wants_rr) Note(T("Requires DLSS and ray tracing."));
+    else if (!rr_ready) Note(T("Ray Reconstruction unavailable."));
+#endif
     // (ray_tracing_quality, g_rt_quality, is castlevania.toml's alone: Ray tracing is the path traced lighting, 3; a
     // handheld sets the key to 0, Low, by hand; an older release's file has it set to 3 once, settings_version.h)
     Row(T("Anisotropic filtering"), T("Keeps floors and walls sharp where they are seen at an angle. It costs little."));
@@ -1144,6 +1160,7 @@ void Defaults() {
     g_sharpening = 30;
     g_ambient_occlusion = 0;
     g_ray_tracing = 0;
+    g_dlss_rr = true;
     g_rt_lighting = 100;
     g_volume = g_music_volume = g_effects_volume = 100;
     g_rt_quality = 3;
@@ -1718,6 +1735,7 @@ void MenuToRenderer() {
     gpu::g_ambient_occlusion.store(g_save_room.load(std::memory_order_relaxed) ? 0u : std::min<uint32_t>(g_ambient_occlusion, 2),
                                    std::memory_order_relaxed);
     gpu::g_ray_tracing.store(g_ray_tracing & (gpu::kRtAmbientOcclusion | gpu::kRtLighting), std::memory_order_relaxed);
+    gpu::g_dlss_rr.store(g_dlss_rr, std::memory_order_relaxed);
     gpu::g_rt_lighting_strength.store(float(std::min<uint32_t>(g_rt_lighting, 200)) / 100.0f, std::memory_order_relaxed);
     gpu::g_rt_quality.store(std::min<uint32_t>(g_rt_quality, 3), std::memory_order_relaxed);
     // and the SDK's mixer

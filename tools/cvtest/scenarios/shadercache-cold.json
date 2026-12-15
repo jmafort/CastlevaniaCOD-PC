@@ -3,8 +3,13 @@
   "after": "newgame.json",
   "perf": true,
   "shader_cache": "suite",
+  "env": {"XBE_VERTEX_WARMUP": "1"},
   "note": "The disk shader cache, first of two runs (tools/cvtest/suite.py empties out/test/shader-cache/suite before it): a new game compiles its shaders and keeps them. shadercache-warm.json then compiles none.",
   "steps": [
-    {"press": "0f:wait:60f", "expect": ["total(runlog, r'(\\d+) shaders compiled') >= 10"]}
+    {"press": "0f:wait:60f", "expect": [
+      "total(runlog, r'(\\d+) shaders compiled') >= 10",
+      "cache.platform == 'linux' or total(runlog, r'vertex warmup from the game, (\\d+) prepared') > 0",
+      "cache.platform == 'linux' or total(runlog, r'compiled (\\d+) kept') > 0"
+    ]}
   ]
 }

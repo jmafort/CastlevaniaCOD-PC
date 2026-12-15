@@ -1,0 +1,51 @@
+{
+  "name": "dlss-rr",
+  "after": "newgame.json",
+  "vendor": true,
+  "needs": ["env:CV_VENDOR_DIR"],
+  "platforms": ["windows"],
+  "note": "Use the previous automatic Ray Reconstruction default when the driver and plug-in support it. Changing the denoiser alone must leave both DLSS upscaling and traced lighting running. Also exercise older downloads that have DLSS without Ray Reconstruction.",
+  "settings": {
+    "width": 1280,
+    "height": 720,
+    "antialiasing": 2,
+    "upscaling": 2,
+    "ambient_occlusion": 1,
+    "ray_tracing": 5
+  },
+  "steps": [
+    {
+      "press": "0f:wait:170f",
+      "shot": "automatic",
+      "expect": [
+        "aa.kind == 2", "aa.drawn[0] < aa.output[0]", "aa.rr_active == aa.rr_available",
+        "found(runlog, 'ray tracing: (bounce|path traced) lighting drawn')"
+      ]
+    },
+    {
+      "press": "0:set=dlss_ray_reconstruction=0,0f:wait:180f",
+      "shot": "built-in",
+      "expect": [
+        "aa.kind == 2", "aa.drawn == shots['automatic'].state.aa.drawn", "not aa.rr_active",
+        "aa.rr_available == shots['automatic'].state.aa.rr_available",
+        "not aa.rr_available or found(log, 'idle Ray Reconstruction released [(]0[)]')"
+      ]
+    },
+    {
+      "press": "0:set=dlss_ray_reconstruction=1,0f:wait:150f",
+      "shot": "restored",
+      "expect": [
+        "aa.kind == 2", "aa.drawn == shots['automatic'].state.aa.drawn",
+        "aa.rr_active == shots['automatic'].state.aa.rr_active"
+      ]
+    },
+    {"press": "0f:l3+r3:5f,10f:wait:20f", "expect": ["settings_menu"]},
+    {
+      "click": "tab.Graphics", "press": "0f:wait:10f", "shot": "controls",
+      "expect": [
+        "'dlssrr' in menu_controls", "('dlssrr.off' in menu_controls) != aa.rr_available",
+        "'rtlight.off' not in menu_controls", "menu_text_overflow == 0"
+      ]
+    }
+  ]
+}

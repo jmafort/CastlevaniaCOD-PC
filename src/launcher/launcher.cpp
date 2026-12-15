@@ -1189,6 +1189,21 @@ bool HaveFrameGen(const fs::path& game, uint32_t kind) {
     return true;
 }
 
+#ifdef _WIN32
+// Older downloads may have DLSS without its denoiser. Frame generation
+// has separate dependencies and is optional on every supported card.
+bool HaveRayReconstruction() {
+    const char* e = std::getenv("XBE_DLSS_RR");
+    if (e && std::atoi(e) == 0) return false;
+    std::error_code ec;
+    const fs::path dir = ExeDir() / L"streamline";
+    for (auto file : {L"sl.interposer.dll", L"sl.common.dll", L"sl.dlss.dll", L"nvngx_dlss.dll",
+                      L"sl.dlss_d.dll", L"nvngx_dlssd.dll"})
+        if (!fs::is_regular_file(dir / file, ec)) return false;
+    return true;
+}
+#endif
+
 // a GeForce RTX 40 or 50: DLSS frame generation's cards
 bool DlssCard(const std::string& name) {
     size_t at = name.find("RTX ");
@@ -4667,6 +4682,7 @@ struct Settings {
     uint32_t ambient_occlusion = 0;     // 0 off, 1 low, 2 high
     uint32_t ray_tracing = 0;           // 0 off, 1 ambient occlusion, 5 lighting (menu.cpp); reflections are not offered
     uint32_t rt_lighting = 100;         // percent, how strongly its lighting shows (menu.cpp)
+    bool dlss_rr = true;               // DLSS Ray Reconstruction when available
     uint32_t volume = 100;              // percent of the game's own mix: all of it, its music, its sound effects
     uint32_t music_volume = 100;        // (menu.cpp, the SDK's mixer)
     uint32_t effects_volume = 100;
@@ -4764,6 +4780,7 @@ struct Settings {
         uint32_t rt = rest["ray_tracing"].value_or(ray_tracing);
         ray_tracing = (rt & 6) ? 5u : (rt & 1);  // an older build's lighting and reflections (7): lighting
         rt_lighting = std::min(rest["ray_tracing_lighting"].value_or(rt_lighting), 200u);
+        dlss_rr = rest["dlss_ray_reconstruction"].value_or(dlss_rr);
         volume = std::min(rest["volume"].value_or(volume), 200u);
         music_volume = std::min(rest["music_volume"].value_or(music_volume), 200u);
         effects_volume = std::min(rest["effects_volume"].value_or(effects_volume), 200u);
@@ -4851,6 +4868,7 @@ struct Settings {
         rest.insert_or_assign("ambient_occlusion", int64_t(ambient_occlusion));
         rest.insert_or_assign("ray_tracing", int64_t(ray_tracing));
         rest.insert_or_assign("ray_tracing_lighting", int64_t(rt_lighting));
+        rest.insert_or_assign("dlss_ray_reconstruction", dlss_rr);
         rest.insert_or_assign("volume", int64_t(volume));
         rest.insert_or_assign("music_volume", int64_t(music_volume));
         rest.insert_or_assign("effects_volume", int64_t(effects_volume));
@@ -5258,6 +5276,8 @@ void TestScroll() {
 // Custom controls paint over the button. Keep ImGui's focus ring just outside their edges.
 bool NavButton(const char* id, ImVec2 size, ImGuiButtonFlags flags = 0) {
     bool pressed = ImGui::InvisibleButton(id, size, flags);
+    // A queued navigation activation can arrive after another setting disabled this row.
+    if (g_off) return false;
     if (ImGui::IsItemFocused() && ImGui::IsItemVisible())
         ImGui::RenderNavHighlight(ImRect(ImGui::GetItemRectMin(), ImGui::GetItemRectMax()), ImGui::GetItemID());
     return pressed;
@@ -5344,11 +5364,11 @@ bool Slider(const char* id, uint32_t& value, uint32_t lo, uint32_t hi, const std
     g_marks.Mark(id);
     bool hover = ImGui::IsItemHovered(), changed = false;
     uint32_t v = std::clamp(value, lo, hi);
-    if (ImGui::IsItemActive() && ImGui::GetCurrentContext()->ActiveIdSource == ImGuiInputSource_Mouse) {
+    if (!g_off && ImGui::IsItemActive() && ImGui::GetCurrentContext()->ActiveIdSource == ImGuiInputSource_Mouse) {
         float t = std::clamp((ImGui::GetIO().MousePos.x - a.x) / avail, 0.0f, 1.0f);
         v = lo + uint32_t(std::lround(t * float(hi - lo)));
     }
-    if (ImGui::IsItemFocused()) {
+    if (!g_off && ImGui::IsItemFocused()) {
         // Keep horizontal navigation on the track, even at its ends. The keyboard can still fine-tune by one.
         bool left = ImGui::IsKeyPressed(ImGuiKey_GamepadDpadLeft) || ImGui::IsKeyPressed(ImGuiKey_GamepadLStickLeft);
         bool right = ImGui::IsKeyPressed(ImGuiKey_GamepadDpadRight) || ImGui::IsKeyPressed(ImGuiKey_GamepadLStickRight);
@@ -5389,7 +5409,7 @@ void Combo(const char* id, T& value, const std::vector<T>& values, const std::ve
     g_marks.Mark(name);
     if (open) {
         for (size_t i = 0; i < values.size(); i++) {
-            if (ImGui::Selectable(names[i].c_str(), i == cur)) value = values[i];
+            if (ImGui::Selectable(names[i].c_str(), i == cur) && !g_off) value = values[i];
             g_marks.Mark(name + "." + std::to_string(i));
             if (i == cur) ImGui::SetItemDefaultFocus();
         }
@@ -6288,7 +6308,8 @@ private:
                std::to_string(s.fog_distance) + "|" + s.release + "|" +
                std::to_string(s.hdr) + std::to_string(s.hdr_peak_nits) + "|" + std::to_string(s.hdr_scene_nits) + "|" +
                std::to_string(s.frame_generation) + "|" + std::to_string(s.menu_spread) + std::to_string(s.antialiasing) +
-               std::to_string(s.upscaling) + std::to_string(s.ambient_occlusion) + std::to_string(s.surface_depth) + std::to_string(s.ray_tracing) + "|" + std::to_string(s.rt_lighting) + std::to_string(s.rt_quality) + "|" +
+               std::to_string(s.upscaling) + std::to_string(s.ambient_occlusion) + std::to_string(s.surface_depth) + std::to_string(s.ray_tracing) + "|" + std::to_string(s.dlss_rr) + "|" +
+               std::to_string(s.rt_lighting) + std::to_string(s.rt_quality) + "|" +
                std::to_string(s.sharpening) + "|" + std::to_string(s.hd_movies) + std::to_string(s.movie_view) + "|" +
                std::to_string(s.update_check) + "|" + std::to_string(s.volume) + "," + std::to_string(s.music_volume) +
                "," + std::to_string(s.effects_volume) + "|" + std::to_string(s.mouse_camera) + "," +
@@ -7073,8 +7094,9 @@ private:
         Section(T("LIGHTING AND DETAIL"));
         BeginCard("detail");
         // with anti-aliasing or without (the SDK's OcclusionAlone)
-        BeginSetting(T("Ambient occlusion"), T("Soft shadow where surfaces meet: in corners, between stones, under ledges "
-                                               "and where feet touch the floor. Low is lighter on the graphics card."),
+        const std::string ao_label = std::string(T("Ambient occlusion")) + " (AO)";
+        BeginSetting(ao_label.c_str(), T("Soft shadow where surfaces meet: in corners, between stones, under ledges "
+                                         "and where feet touch the floor. Low is lighter on the graphics card."),
                      true);
         Segmented<uint32_t>("ao", settings_.ambient_occlusion, {0, 1, 2}, {T("Off"), T("Low"), T("High")});
         EndSetting();
@@ -7089,10 +7111,12 @@ private:
                                              "a torchlit wall's on the floor. Needs a graphics card with DirectX ray "
                                              "tracing, and a fast one."),
                          true);
-            Segmented<uint32_t>("rt", settings_.ray_tracing, {0, 1, 5}, {T("Off"), T("Ambient occlusion"), T("Ray tracing")});
+            Segmented<uint32_t>("rt", settings_.ray_tracing, {0, 1, 5}, {T("Off"), T("AO only"), T("Full")});
             EndOff();
             if (!rays) ControlNote(kAmber, T("This graphics card has no DirectX ray tracing."));
             else if (!aa) ControlNote(kAmber, T("Needs anti-aliasing on."));
+            else if (settings_.ray_tracing == 1 && !settings_.ambient_occlusion)
+                ControlNote(kAmber, T("Set ambient occlusion to Low or High."));
             else if ((settings_.ray_tracing & 1) && !settings_.ambient_occlusion)
                 ControlNote(kAmber, T("Ambient occlusion is off: only the lighting is traced."));
             EndSetting();
@@ -7106,6 +7130,20 @@ private:
             EndOff();
             if (rays && aa && !(settings_.ray_tracing & 4)) ControlNote(kMuted, T("Needs Ray tracing."));
             EndSetting();
+#ifdef _WIN32
+            const bool tracing = (settings_.ray_tracing & 4) || ((settings_.ray_tracing & 1) && settings_.ambient_occlusion);
+            const bool wants_rr = rays && tracing && AntiAliasVendor() == 2;
+            const bool available = wants_rr && HaveRayReconstruction();
+            BeginOff(!available);
+            BeginSetting(T("DLSS Ray Reconstruction"),
+                         T("Uses NVIDIA's AI to reduce noise in ray-traced effects. Turn it off to use the built-in filters instead. "
+                           "This can improve performance without turning off ray tracing or DLSS."));
+            ToggleRight("dlssrr", settings_.dlss_rr);
+            EndOff();
+            if (!wants_rr) ControlNote(kMuted, T("Requires DLSS and ray tracing."));
+            else if (!available) ControlNote(kAmber, T("Ray Reconstruction unavailable."));
+            EndSetting();
+#endif
             // (ray_tracing_quality, 0 low, 1 medium, 2 high, 3 path traced, is castlevania.toml's alone: Ray tracing
             // is the path traced lighting, and a handheld sets the key to 0 by hand; the launcher keeps what it read,
             // an older release's set to 3 once, settings_version.h)

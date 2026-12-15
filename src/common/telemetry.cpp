@@ -619,9 +619,11 @@ std::string GameStateJson() {
         app::HdrState hdr = app::Hdr();
         char b[320];
         std::snprintf(b, sizeof(b),
-                      ",\"aa\":{\"kind\":%u,\"drawn\":[%u,%u],\"output\":[%u,%u]},\"fg\":{\"kind\":%u,\"active\":%s,"
+                      ",\"aa\":{\"kind\":%u,\"drawn\":[%u,%u],\"output\":[%u,%u],\"rr_available\":%s,\"rr_active\":%s},"
+                      "\"fg\":{\"kind\":%u,\"active\":%s,"
                       "\"shown_fps\":%.1f,\"game_fps\":%.1f},\"hdr\":{\"display\":%s,\"on\":%s}",
                       gpu::g_antialias_running.load(), drawn >> 16, drawn & 0xFFFF, output >> 16, output & 0xFFFF,
+                      gpu::g_dlss_rr_available.load() ? "true" : "false", gpu::g_dlss_rr_active.load() ? "true" : "false",
                       fg.kind, fg.active ? "true" : "false", fg.shown_fps, fg.game_fps, hdr.display ? "true" : "false",
                       hdr.on ? "true" : "false");
         out += b;

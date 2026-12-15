@@ -3,6 +3,7 @@
  "after": "newgame.json",
  "perf": true,
  "shader_cache": "versions",
+ "env": {"XBE_VERTEX_WARMUP": "0"},
  "note": "The disk shader cache across both releases, third of three runs (after cache-versions-usa.json and cache-versions-eu.json, the same cache): the USA release's same new game again reads every shader from the cache and compiles none, the European run's files in it beside its own: a cache keyed wrongly between the releases' executables, or a kept file another one changed, compiles here. A file of the USA run's made unreadable (its blob changed: its size and hash no longer its own) is compiled again and fails here.",
  "steps": [
   {

@@ -44,6 +44,7 @@ usage: python -I tools/cvtest/runner_check.py [--cvtest <cvtest.py>]
               when() the first match's (a return that came too soon after the focus did fails)
   words       menu-language's Back + Start description in the seven languages is words.h's row (a change of one
               without the other)
+  gpu-times   timings count the step's whole seconds, separating AO from all the lighting work
 
 --cvtest checks another copy of the runner (an older one, to see the gaps it had). Each case prints ok or GAP; the
 exit code is 1 if any is a gap. The kill case waits the 8 s cvtest gives a game to close.
@@ -737,6 +738,29 @@ def case_rotation(cv, folder):
     return None
 
 
+def case_gpu_times(cv, folder):
+    host = ("perf: 60.0 fps 16.67 ms/frame | host 5.0 (draw 4.0: compile 0.0 pso 0.0;"
+            " present 1.0 [swap 0.0 wait 0.0]) other 11.67")
+    gpu = ("perf: GPU per frame {} ms: 3D 2.00, motion and depth 0.10, {} 6.00, anti-aliasing 2.50, "
+           "after it (UI, output) 0.40 | the ray tracing's parts: scene and guides 1.50 (the scene built 0.50, "
+           "the guides 1.00), ambient occlusion 0.75, bounce lighting 3.25, reflections and water 0.45, light shafts 0.05")
+    cpu = cv.perf_of([host, host])
+    if not cpu or "gpu_ms" in cpu:
+        return f"missing GPU timestamps should leave just host timings, got {cpu}"
+    for field in ("ambient occlusion", "lighting and occlusion"):
+        times = cv.perf_of([host, gpu.format("99.00", field), host, gpu.format("11.00", field),
+                            host, gpu.format("13.00", field)])
+        expected = dict(seconds=2, gpu_ms=12, gpu_motion_depth=0.1, gpu_lighting=6, gpu_aa=2.5, gpu_output=0.4,
+                        gpu_3d=2, gpu_scene=0.5, gpu_guides=1, gpu_ao=0.75, gpu_bounce=3.25, gpu_reflections=0.45,
+                        gpu_shafts=0.05)
+        if any(times.get(k) != v for k, v in expected.items()):
+            return f"unexpected timings with {field}: {times}"
+    detail = gpu.format("11.00", field) + " | of those: AO filter 0.43, AA writeback 0.12"
+    times = cv.perf_of([host, detail, host, detail])
+    if times.get("gpu_ao_filter") != 0.43 or times.get("gpu_aa_writeback") != 0.12:
+        return f"missing pass timings: {times}"
+
+
 def case_cache_list(cv, folder):
     """a shader cache folder that cannot be listed (here a file where the folder should be) is not an empty cache:
     cache_files says None, a missing folder (a cold cache) and an empty one []"""
@@ -792,7 +816,7 @@ CASES = [("capture", case_capture), ("state", case_state), ("sweep", case_sweep)
          ("find", case_find), ("ask-shot", case_ask_shot),
          ("bars", case_bars), ("column", case_column), ("samples", case_samples), ("until", case_until),
          ("late", case_late), ("watchdog", case_watchdog), ("areas", case_areas),
-         ("check", case_check), ("sound", case_sound), ("rotation", case_rotation),
+         ("check", case_check), ("sound", case_sound), ("rotation", case_rotation), ("gpu-times", case_gpu_times),
          ("cache-list", case_cache_list), ("title-state", case_title_state), ("words", case_words)]
 
 

@@ -341,6 +341,7 @@ AREAS_BY_SCENARIO = {
     "surface": ("texpack",), "aa": ("render-aa-upscale",), "aa-dlss": ("render-aa-upscale",),
     "fg": ("render-aa-upscale",), "dlss-linux": ("render-aa-upscale",), "fsr-linux": ("render-aa-upscale",),
     "hud-upscale": ("render-aa-upscale", "hud"), "rt-memory": ("render-rt",), "door-arrows-rt": ("render-rt", "view"),
+    "dlss-rr": ("render-rt", "render-aa-upscale", "settings-menu"),
     "hdr-linux": ("display",), "display": ("display",), "wayland": ("display",), "keyboard": ("input-keys-mouse",),
     "keys-remap": ("input-keys-mouse",), "fps": ("speed", "settings-menu"), "language": ("language", "text-pc"),
     "pctext": ("text-pc", "saves"), "pctext-eu": ("text-pc", "saves", "language"), "gpu": ("adapters",),
@@ -374,6 +375,7 @@ GAME_HOOKS = ("translation", "text-pc", "camera", "view", "input-pad", "saves", 
 PATH_AREAS = {
     "src/common/bot.cpp": ("combat", "runner"), "src/common/game_info.cpp": ("language", "settings-file", "boot"),
     "src/common/icon.cpp": ("boot", "launcher"),
+    "src/common/shader_warmup.cpp": ("boot", "shader-cache"),
     "src/common/keyboard.cpp": ("input-pad", "input-keys-mouse", "speed", "settings-menu", "runner"),
     "src/common/menu.cpp": ("settings-menu", "settings-file"), "src/common/movies.cpp": ("movies", "subtitles"),
     "src/common/native_quit.h": ("boot", "input-pad", "settings-menu", "language", "saves"),
@@ -1231,6 +1233,7 @@ def tests():
         scenario("fg", needs=["vendor"], env=folder_env("vendor", "CV_VENDOR_DIR"), platforms=["windows"]),
         # 1.9.1: ray tracing's targets given back once it is off (Windows: DXR; needs anti-aliasing, so AMD's files)
         scenario("rt-memory", needs=["vendor", "rtx"], env=folder_env("vendor", "CV_VENDOR_DIR"), platforms=["windows"]),
+        scenario("dlss-rr", needs=["vendor", "rtx"], env=folder_env("vendor", "CV_VENDOR_DIR"), platforms=["windows"]),
         # 1.9.3: the doors' arrows' green light with ray tracing on (1.9.2 took their texture for Hector's coat's)
         scenario("door-arrows-rt", needs=["vendor", "rtx"], env=folder_env("vendor", "CV_VENDOR_DIR"),
                  platforms=["windows"]),

@@ -90,6 +90,11 @@
       ]
     },
     {
+      "press": "0f:wait:130f",
+      "note": "Let both the Vulkan FSR context and the shared render targets retire before re-enabling FSR",
+      "expect": ["aa.kind == 0", "found(log, 'idle targets given back at 1280x720')"]
+    },
+    {
       "press": "0:set=antialiasing=1,0:set=upscaling=3,0f:wait:60f",
       "shot": "taa-performance",
       "measure": {
@@ -116,6 +121,7 @@
         "aa.kind == 1",
         "aa.drawn == [640, 360]",
         "aa.output == [1280, 720]",
+        "found(log, 'AMD FSR 3 on Vulkan, at 1280x720')",
         "found(runlog, r'upscaling: the 3D drawn at 640x360, made up to 1280x720 by AMD FSR .Vulkan.')"
       ]
     },

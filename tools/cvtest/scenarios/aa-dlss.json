@@ -47,6 +47,7 @@
     {"press": "0f:l3+r3:5f,10f:wait:20f", "expect": ["settings_menu"]},
     {"click": "tab.Graphics", "press": "0f:wait:10f", "shot": "dlss-controls",
      "expect": ["'sharp.off' in menu_controls", "'up.off' not in menu_controls", "'rtlight.off' in menu_controls",
+                "'dlssrr.off' in menu_controls", "not aa.rr_active",
                 "not found(runlog, 'presentCommon.*was not observed')"]}
   ]
 }

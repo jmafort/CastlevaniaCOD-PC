@@ -8,7 +8,7 @@
   "platforms": [
     "windows"
   ],
-  "note": "Ray tracing's memory (the SDK's d3d12.cpp ReleaseRtTargets): its own targets, held after it was turned off, kept a 6 GB card near Windows' budget with the frame at 200% of 2560x1440, and turned on and off again frames slowed to 8 a second for good. Now, off for 2 s, they are given back, and made again when it is next on. On a card with ray tracing (DXR), with AMD FSR (ray tracing needs anti-aliasing) from CV_VENDOR_DIR: Lighting on, then off (given back, the game at 60 again), on (its guides made again, lit), off (given back again).",
+  "note": "A 6 GB card used to slow to 8 FPS after repeated changes to ray tracing at 200% scale. With DXR and AMD FSR from CV_VENDOR_DIR, switch from full lighting to traced AO, then turn off tracing. Only idle resources should retire after 120 frames. Restore tracing, change the size of the 3D scene and verify that the guides follow it. The game should return to full speed with tracing off.",
   "settings": {
     "width": 1280,
     "height": 720,
@@ -30,10 +30,13 @@
     },
     {"press": "0f:l3+r3:5f,10f:wait:20f", "expect": ["settings_menu"]},
     {"click": "tab.Graphics", "press": "0f:wait:10f", "shot": "full-lighting",
-     "expect": ["'rtlight' in menu_controls", "'rtlight.off' not in menu_controls"]},
+     "expect": ["'rtlight' in menu_controls", "'rtlight.off' not in menu_controls",
+                "'dlssrr.off' in menu_controls", "not aa.rr_active"]},
     {"click": "rt", "press": "0f:wait:10f", "expect": ["'rt.Ambient occlusion' in menu_controls"]},
     {"click": "rt.Ambient occlusion", "press": "0f:wait:10f", "shot": "ao-only",
      "expect": ["'rtlight.off' in menu_controls", "'rt.off' not in menu_controls"]},
+    {"press": "0f:wait:140f", "note": "Leave traced AO on while the unused lighting targets retire",
+     "expect": ["found(log, 'ray tracing: lighting off a while')", "not found(log, 'scene buffers given back')"]},
     {"click": "rt", "press": "0f:wait:10f", "expect": ["'rt.Off' in menu_controls"]},
     {"click": "rt.Off", "press": "0f:wait:10f", "expect": ["saved.ray_tracing == 0", "'rtlight.off' in menu_controls"]},
     {"click": "Close", "press": "0f:wait:20f", "expect": ["not settings_menu"]},
@@ -41,7 +44,8 @@
       "press": "0f:wait:240f",
       "shot": "off",
       "note": "off: its targets given back after 2 s",
-      "expect": ["found(log, r'ray tracing: off a while, its \\d+ targets given back')", "54 < step.fps < 66"]
+      "expect": ["found(log, r'ray tracing: off a while, its \\d+ targets given back')",
+                 "found(log, 'ray tracing: scene buffers given back')", "54 < step.fps < 66"]
     },
     {
       "press": "0:set=ray_tracing=5,0f:wait:240f",
@@ -50,9 +54,21 @@
       "expect": ["found(log, r'ray tracing: guides made at 2560x1440')"]
     },
     {
+      "press": "0:set=upscaling=3,0f:wait:120f",
+      "note": "FSR Performance draws a smaller scene without reallocating the guides on the next full-size frame",
+      "expect": ["aa.drawn == [1280, 720]", "aa.output == [2560, 1440]",
+                 "not found(log, 'ray tracing: guides made')"]
+    },
+    {
+      "press": "0:set=upscaling=0,0f:wait:120f",
+      "note": "Back to native with the same lighting buffers",
+      "expect": ["aa.drawn == [2560, 1440]", "not found(log, 'ray tracing: guides made')"]
+    },
+    {
       "press": "0:set=ray_tracing=0,0f:wait:240f",
       "note": "off again: given back again",
-      "expect": ["found(log, r'ray tracing: off a while, its \\d+ targets given back')", "54 < step.fps < 66"]
+      "expect": ["found(log, r'ray tracing: off a while, its \\d+ targets given back')",
+                 "found(log, 'ray tracing: scene buffers given back')", "54 < step.fps < 66"]
     }
   ]
 }

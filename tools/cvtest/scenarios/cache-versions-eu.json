@@ -3,6 +3,7 @@
  "after": "newgame.json",
  "perf": true,
  "shader_cache": "versions",
+ "env": {"XBE_VERTEX_WARMUP": "0"},
  "release": "eu",
  "note": "The disk shader cache across both releases, second of three runs (after cache-versions-usa.json, the same cache): the European release's new game to the same courtyard. The shaders it shares with the USA release are read from the USA run's files (kept from the disk, none of those files changed), those it alone needs are compiled and kept beside them as new keys, so the cache grows by what it compiled and no more. Not every one need miss: the releases draw mostly alike.",
  "steps": [
