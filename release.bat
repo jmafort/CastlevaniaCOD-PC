@@ -26,7 +26,10 @@ set "PATH=%VSCMAKE%\CMake\bin;%VSCMAKE%\Ninja;%VSDIR%\VC\Tools\Llvm\x64\bin;%PAT
 if exist "%ProgramFiles%\LLVM\bin\clang++.exe" set "PATH=%ProgramFiles%\LLVM\bin;%PATH%"
 rem the Visual C++ runtime beside the executables, so a fresh Windows needs nothing more
 for /d %%v in ("%VSDIR%\VC\Redist\MSVC\1*") do for /d %%c in ("%%v\x64\Microsoft.VC*.CRT") do set "VCRT=%%c"
-for %%f in (msvcp140 vcruntime140 vcruntime140_1) do if not exist "%VCRT%\%%f.dll" (echo       missing the Visual C++ runtime's %%f.dll & goto :fail)
+set "CRT_SHARED=msvcp140 vcruntime140 vcruntime140_1"
+rem The game also imports atomic wait through the shader worker's C++20 stop token.
+set "CRT_GAME=%CRT_SHARED% msvcp140_atomic_wait"
+for %%f in (%CRT_GAME%) do if not exist "%VCRT%\%%f.dll" (echo       missing the Visual C++ runtime's %%f.dll & goto :fail)
 
 echo [2/4] Both releases' exes, the launcher and the compiler folder (no game code: no DLL is built)
 cmake --preset package > release_build_log.txt 2>&1 || (echo       configuring failed, see release_build_log.txt & goto :fail)
@@ -42,10 +45,12 @@ for %%f in (Castlevania.exe CastlevaniaEU.exe CastlevaniaLauncher.exe) do copy /
 rem the compiler folder without its work folder, where the recompiled code is made
 robocopy "%OUT%\compiler" "%PKG%\compiler" /e /xd work /njh /njs /ndl /nfl /np >nul
 if errorlevel 8 (echo       copying the compiler folder failed & goto :fail)
-rem xbe_recomp.exe needs its own copy: Windows looks for a DLL beside the exe it starts
-for %%f in (msvcp140 vcruntime140 vcruntime140_1) do (
-    copy /y "%VCRT%\%%f.dll" "%PKG%\" >nul
-    copy /y "%VCRT%\%%f.dll" "%PKG%\compiler\" >nul
+for %%f in (%CRT_GAME%) do (
+    copy /y "%VCRT%\%%f.dll" "%PKG%\" >nul || (echo       failed to copy %%f.dll & goto :fail)
+)
+rem Windows looks beside xbe_recomp.exe for the runtime it needs.
+for %%f in (%CRT_SHARED%) do (
+    copy /y "%VCRT%\%%f.dll" "%PKG%\compiler\" >nul || (echo       failed to copy %%f.dll for the compiler & goto :fail)
 )
 copy /y tools\release\README.txt "%PKG%\README.txt" >nul
 copy /y recomplauncher.json "%PKG%\recomplauncher.json" >nul || goto :fail

@@ -917,10 +917,10 @@ A release needs nothing installed on a fresh Windows but the graphics driver:
 - Optional: a controller (Xbox, PlayStation or Switch; the keyboard plays too), an HD texture pack and HD movies (on
   the N editions of Windows with Microsoft's Media Feature Pack).
 
-Everything else comes in the zip or with Windows. The zip has the Visual C++ runtime (`msvcp140.dll`,
-`vcruntime140.dll`, `vcruntime140_1.dll`) and the recompiler, Clang and LLD the first start builds the game code
-with; Direct3D 12, the shader compiler (`d3dcompiler_47.dll`), XAudio2 and the C runtime (UCRT) are part of
-Windows 10 and 11. Playing needs no internet connection, the first start neither.
+The zip includes the Visual C++ runtime (`msvcp140.dll`, `msvcp140_atomic_wait.dll`, `vcruntime140.dll` and
+`vcruntime140_1.dll`). It also includes the recompiler, Clang and LLD to build the game code on first launch.
+Windows 10 and 11 provide Direct3D 12, the shader compiler (`d3dcompiler_47.dll`), XAudio2 and the C runtime
+(UCRT). You can play offline from the first launch.
 
 ### To Play on Linux
 - **Linux**, 64-bit, with glibc 2.35 or later (Ubuntu 22.04 or later, Debian 12, Fedora, Arch, SteamOS and the like),
