@@ -1,4 +1,3 @@
-#ifdef _WIN32
 // Prepare common vertex programs from the player's own executable while the game starts.
 // Use the renderer's normal HLSL generator, after WidescreenInit installed the shader hooks.
 #include "common/release.h"
@@ -73,4 +72,3 @@ void PrepareVertexShaders() {
     }
     gpu::QueueVertexShaders(std::move(sources));
 }
-#endif

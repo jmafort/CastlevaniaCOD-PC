@@ -38,6 +38,30 @@
       ]
     },
     {
+      "press": "0:set=upscaling=3,0f:wait:90f",
+      "shot": "dlss-performance",
+      "expect": [
+        "aa.kind == 2 and aa.drawn == [640, 360] and aa.output == [1280, 720]",
+        "found(log, 'DLSS Performance requested preset')",
+        "(len(found(log, 'DLSS Performance requested preset K')) > 0) == (len(found(runlog, 'D3D12 adapter: .*GeForce RTX [23]0[0-9][0-9]')) > 0)"
+      ]
+    },
+    {
+      "press": "0:set=dlss_performance_preset_k=0,0f:wait:70f",
+      "shot": "dlss-auto",
+      "expect": [
+        "aa.kind == 2 and aa.drawn == shots['dlss-performance'].state.aa.drawn",
+        "found(runlog, 'DLSS Performance requested preset automatic')"
+      ]
+    },
+    {
+      "press": "0:set=dlss_performance_preset_k=1,0f:wait:70f",
+      "expect": [
+        "aa.kind == 2 and aa.drawn == shots['dlss-performance'].state.aa.drawn",
+        "(len(found(log, 'DLSS Performance requested preset K')) > 0) == (len(found(runlog, 'D3D12 adapter: .*GeForce RTX [23]0[0-9][0-9]')) > 0)"
+      ]
+    },
+    {
       "press": "0:set=upscaling=0,0f:wait:30f",
       "shot": "dlss-native",
       "expect": [
@@ -47,7 +71,7 @@
     {"press": "0f:l3+r3:5f,10f:wait:20f", "expect": ["settings_menu"]},
     {"click": "tab.Graphics", "press": "0f:wait:10f", "shot": "dlss-controls",
      "expect": ["'sharp.off' in menu_controls", "'up.off' not in menu_controls", "'rtlight.off' in menu_controls",
-                "'dlssrr.off' in menu_controls", "not aa.rr_active",
+                "'dlssrr.off' in menu_controls", "'dlssk' not in menu_controls", "not aa.rr_active",
                 "not found(runlog, 'presentCommon.*was not observed')"]}
   ]
 }

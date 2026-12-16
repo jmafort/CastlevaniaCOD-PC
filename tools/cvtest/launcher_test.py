@@ -601,7 +601,7 @@ def main():
     results.append(result("every page in every language opens with its controls (page-<language>-<page>.png)", errors))
 
     # An explicit opt-out survives saves on a system without the optional plug-in, until Reset to defaults.
-    set_settings(pkg, release=EU, dlss_ray_reconstruction=False)
+    set_settings(pkg, release=EU, dlss_ray_reconstruction=False, dlss_performance_preset_k=False)
     errors = []
     checks = [("display", "mode.1", "display_mode", "borderless"), ("display", "mode.2", "display_mode", "windowed"),
               ("graphics", "scale.0", "render_percent", 50), ("graphics", "aniso.3", "anisotropic_filtering", 8),
@@ -620,13 +620,15 @@ def main():
             la = Launcher(pkg, env, out, ["--page", page])
         if not la.set_by_click(control, lambda: settings(pkg).get(key) == value):
             errors.append(f"{control} on {page}: {key} is {settings(pkg).get(key)!r}, not {value!r}")
+    if settings(pkg).get("dlss_performance_preset_k") is not False:
+        errors.append("the launcher lost the DLSS Performance model preference")
     if settings(pkg).get("dlss_ray_reconstruction") is not False:
         errors.append("changing unrelated settings lost the Ray Reconstruction opt-out")
     if not la.set_by_click("Reset to defaults", lambda: settings(pkg).get("render_percent") == 100):
         errors.append("Reset to defaults did not put render_percent back")
     s = settings(pkg)
     for key, value in (("display_mode", "borderless"), ("widescreen", True), ("widescreen_aspect", 169),
-                       ("render_percent", 100), ("dlss_ray_reconstruction", True),
+                       ("render_percent", 100), ("dlss_ray_reconstruction", True), ("dlss_performance_preset_k", True),
                        ("anisotropic_filtering", 0), ("fps_counter", False), ("evo_crystals", 1), ("button_layout", 0),
                        ("sprint_stays", False), ("devil_chart_progress", False), ("skeleton_no_exp", False),
                        ("launcher_language", "en"), ("release", EU)):

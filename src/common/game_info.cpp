@@ -65,15 +65,14 @@ extern uint32_t g_sharpening;                 // menu.cpp, read by the SDK's ren
 extern uint32_t g_ambient_occlusion;          // menu.cpp, read by the SDK's renderer (gpu::g_ambient_occlusion)
 extern uint32_t g_ray_tracing;                // menu.cpp, read by the SDK's renderer (gpu::g_ray_tracing)
 extern bool g_dlss_rr;                        // menu.cpp, DLSS Ray Reconstruction when available
+extern bool g_dlss_performance_k;             // menu.cpp, DLSS Performance on GeForce RTX 20/30
 extern uint32_t g_rt_lighting;                // menu.cpp, read by the SDK's renderer (gpu::g_rt_lighting_strength)
 extern uint32_t g_volume, g_music_volume, g_effects_volume;  // menu.cpp, read by the SDK's mixer (audio::g_volume...)
 extern uint32_t g_rt_quality;                 // menu.cpp, read by the SDK's renderer (gpu::g_rt_quality)
 extern std::string g_translation;             // translation.cpp: the translation's folder in mods, empty none
 extern bool g_translation_dub;                // translation.cpp: its voices too
 void GameInit();                              // setup.cpp
-#ifdef _WIN32
 void PrepareVertexShaders();                  // shader_warmup.cpp, from the loaded game
-#endif
 bool GameIcon(const std::vector<uint8_t>& xbe, std::vector<uint8_t>& bgra, int& size);  // icon.cpp
 extern const app::GameInfo::Release kReleases[];  // each release's xbe and executable, written by CMake
 extern const unsigned kReleaseCount;
@@ -183,17 +182,14 @@ const app::GameInfo app::kGame = {
                 {"ambient_occlusion", nullptr, &g_ambient_occlusion},
                 {"ray_tracing", nullptr, &g_ray_tracing},
                 {"dlss_ray_reconstruction", &g_dlss_rr, nullptr},
+                {"dlss_performance_preset_k", &g_dlss_performance_k, nullptr},
                 {"ray_tracing_lighting", nullptr, &g_rt_lighting},
                 {"ray_tracing_quality", nullptr, &g_rt_quality},
                 {"translation_dub", &g_translation_dub, nullptr}},
     .load = SettingsLoad,                 // reads more from the settings file's toml::table: its version, migrated
     .save = SettingsSave,                 // writes more into it: the version
     .init = GameInit,                     // after the settings load, before the window and boot: game files, game code, renderer extension
-#ifdef _WIN32
     .loaded = PrepareVertexShaders,
-#else
-    .loaded = nullptr,
-#endif
     .window = KeyboardWindow,             // the game window is up: keyboard focus and the menu's font
     .message = MenuMessage,               // window messages first; true takes one: F10 for the menu
     .ui = MenuUi,                         // ImGui drawing each frame: the settings menu and FPS counter

@@ -78,6 +78,7 @@ uint32_t g_ambient_occlusion = 0;
 // bounce lighting. The menus offer 0 off, 1 ambient occlusion and 5 lighting (with it); reflections are not offered
 uint32_t g_ray_tracing = 0;
 bool g_dlss_rr = true;  // keep the previous automatic denoiser unless the player opts out
+bool g_dlss_performance_k = true;  // only used with DLSS Performance on GeForce RTX 20/30
 // how strongly ray tracing's bounce lighting shows, percent (gpu::g_rt_lighting_strength): 100 keeps each room as bright
 // as the game made it, its light from where the rays say; 0 none of it
 uint32_t g_rt_lighting = 100;
@@ -645,6 +646,16 @@ void GraphicsTab(bool& save) {
             Note(F("3D at {} of {}", {a, b}).c_str());
         }
     }
+#ifdef _WIN32
+    if (g_antialias == 2 && g_upscale == 3 && gpu::g_dlss_k_card.load(std::memory_order_relaxed)) {
+        ImGui::BeginDisabled(running != 2);
+        Row(T("DLSS preset K"),
+            T("Speeds up DLSS Performance on GeForce RTX 20 and 30 cards. Fine detail in motion can change. "
+              "Turn off for NVIDIA's automatic selection. Ray Reconstruction uses its own model."));
+        save |= Check("##dlssk", &g_dlss_performance_k);
+        ImGui::EndDisabled();
+    }
+#endif
     ImGui::BeginDisabled(!aa || running != 1);
 #ifdef _WIN32
     Row(T("Sharpening"), T("Brings back fine texture detail after AMD FSR smooths the picture; too much outlines the "
@@ -1161,6 +1172,7 @@ void Defaults() {
     g_ambient_occlusion = 0;
     g_ray_tracing = 0;
     g_dlss_rr = true;
+    g_dlss_performance_k = true;
     g_rt_lighting = 100;
     g_volume = g_music_volume = g_effects_volume = 100;
     g_rt_quality = 3;
@@ -1736,6 +1748,7 @@ void MenuToRenderer() {
                                    std::memory_order_relaxed);
     gpu::g_ray_tracing.store(g_ray_tracing & (gpu::kRtAmbientOcclusion | gpu::kRtLighting), std::memory_order_relaxed);
     gpu::g_dlss_rr.store(g_dlss_rr, std::memory_order_relaxed);
+    gpu::g_dlss_performance_k.store(g_dlss_performance_k, std::memory_order_relaxed);
     gpu::g_rt_lighting_strength.store(float(std::min<uint32_t>(g_rt_lighting, 200)) / 100.0f, std::memory_order_relaxed);
     gpu::g_rt_quality.store(std::min<uint32_t>(g_rt_quality, 3), std::memory_order_relaxed);
     // and the SDK's mixer

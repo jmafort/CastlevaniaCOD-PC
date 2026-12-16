@@ -9,7 +9,7 @@
     {"press": "0f:wait:60f", "expect": [
       "total(runlog, r'(\\d+) shaders compiled') == 0",
       "total(runlog, r'compiled (\\d+) kept') >= 10",
-      "cache.platform == 'linux' or len(found(runlog, r'vertex warmup from the game, 0 prepared, ([1-9]\\d*) cached, \\1 requested')) == 1",
+      "len(found(runlog, r'vertex warmup from the game, 0 prepared, ([1-9]\\d*) cached, \\1 requested')) == 1",
       "cache.now == cache.before and cache.unchanged"
     ]}
   ]

@@ -81,6 +81,9 @@ extern char** environ;
 #include "app/app.h"
 #include "app/settings_file.h"
 #include "app/window_icon.h"
+#ifdef _WIN32
+#include "gpu/framegen.h"
+#endif
 #include "kernel/disc.h"
 #include "../common/crest.h"
 #include "../common/keys.h"
@@ -1192,15 +1195,21 @@ bool HaveFrameGen(const fs::path& game, uint32_t kind) {
 #ifdef _WIN32
 // Older downloads may have DLSS without its denoiser. Frame generation
 // has separate dependencies and is optional on every supported card.
+bool HaveDlssUpscaler() {
+    std::error_code ec;
+    const fs::path dir = ExeDir() / L"streamline";
+    for (auto file : {L"sl.interposer.dll", L"sl.common.dll", L"sl.dlss.dll", L"nvngx_dlss.dll"})
+        if (!fs::is_regular_file(dir / file, ec)) return false;
+    return true;
+}
+
 bool HaveRayReconstruction() {
     const char* e = std::getenv("XBE_DLSS_RR");
     if (e && std::atoi(e) == 0) return false;
     std::error_code ec;
     const fs::path dir = ExeDir() / L"streamline";
-    for (auto file : {L"sl.interposer.dll", L"sl.common.dll", L"sl.dlss.dll", L"nvngx_dlss.dll",
-                      L"sl.dlss_d.dll", L"nvngx_dlssd.dll"})
-        if (!fs::is_regular_file(dir / file, ec)) return false;
-    return true;
+    return HaveDlssUpscaler() && fs::is_regular_file(dir / L"sl.dlss_d.dll", ec) &&
+           fs::is_regular_file(dir / L"nvngx_dlssd.dll", ec);
 }
 #endif
 
@@ -4683,6 +4692,7 @@ struct Settings {
     uint32_t ray_tracing = 0;           // 0 off, 1 ambient occlusion, 5 lighting (menu.cpp); reflections are not offered
     uint32_t rt_lighting = 100;         // percent, how strongly its lighting shows (menu.cpp)
     bool dlss_rr = true;               // DLSS Ray Reconstruction when available
+    bool dlss_k = true;                // DLSS Performance on GeForce RTX 20/30
     uint32_t volume = 100;              // percent of the game's own mix: all of it, its music, its sound effects
     uint32_t music_volume = 100;        // (menu.cpp, the SDK's mixer)
     uint32_t effects_volume = 100;
@@ -4781,6 +4791,7 @@ struct Settings {
         ray_tracing = (rt & 6) ? 5u : (rt & 1);  // an older build's lighting and reflections (7): lighting
         rt_lighting = std::min(rest["ray_tracing_lighting"].value_or(rt_lighting), 200u);
         dlss_rr = rest["dlss_ray_reconstruction"].value_or(dlss_rr);
+        dlss_k = rest["dlss_performance_preset_k"].value_or(dlss_k);
         volume = std::min(rest["volume"].value_or(volume), 200u);
         music_volume = std::min(rest["music_volume"].value_or(music_volume), 200u);
         effects_volume = std::min(rest["effects_volume"].value_or(effects_volume), 200u);
@@ -4869,6 +4880,7 @@ struct Settings {
         rest.insert_or_assign("ray_tracing", int64_t(ray_tracing));
         rest.insert_or_assign("ray_tracing_lighting", int64_t(rt_lighting));
         rest.insert_or_assign("dlss_ray_reconstruction", dlss_rr);
+        rest.insert_or_assign("dlss_performance_preset_k", dlss_k);
         rest.insert_or_assign("volume", int64_t(volume));
         rest.insert_or_assign("music_volume", int64_t(music_volume));
         rest.insert_or_assign("effects_volume", int64_t(effects_volume));
@@ -6308,7 +6320,8 @@ private:
                std::to_string(s.fog_distance) + "|" + s.release + "|" +
                std::to_string(s.hdr) + std::to_string(s.hdr_peak_nits) + "|" + std::to_string(s.hdr_scene_nits) + "|" +
                std::to_string(s.frame_generation) + "|" + std::to_string(s.menu_spread) + std::to_string(s.antialiasing) +
-               std::to_string(s.upscaling) + std::to_string(s.ambient_occlusion) + std::to_string(s.surface_depth) + std::to_string(s.ray_tracing) + "|" + std::to_string(s.dlss_rr) + "|" +
+               std::to_string(s.upscaling) + std::to_string(s.ambient_occlusion) + std::to_string(s.surface_depth) +
+               std::to_string(s.ray_tracing) + "|" + std::to_string(s.dlss_rr) + std::to_string(s.dlss_k) + "|" +
                std::to_string(s.rt_lighting) + std::to_string(s.rt_quality) + "|" +
                std::to_string(s.sharpening) + "|" + std::to_string(s.hd_movies) + std::to_string(s.movie_view) + "|" +
                std::to_string(s.update_check) + "|" + std::to_string(s.volume) + "," + std::to_string(s.music_volume) +
@@ -7075,6 +7088,17 @@ private:
             ControlNote(kMuted, T(kUpNotes[std::min(settings_.upscaling, 3u)]));
         }
         EndSetting();
+#ifdef _WIN32
+        if (aa == 2 && settings_.upscaling == 3 && gpu::framegen::PreferDlssPresetK(Wide(UsedGpu().name))) {
+            BeginOff(!HaveDlssUpscaler());
+            BeginSetting(T("DLSS preset K"),
+                         T("Speeds up DLSS Performance on GeForce RTX 20 and 30 cards. Fine detail in motion can change. "
+                           "Turn off for NVIDIA's automatic selection. Ray Reconstruction uses its own model."));
+            ToggleRight("dlssk", settings_.dlss_k);
+            EndOff();
+            EndSetting();
+        }
+#endif
         BeginOff(AntiAliasVendor() != 1);
 #if defined(_WIN32) || defined(CV_FSR_VK)
         BeginSetting(T("Sharpening"), T("Brings back fine texture detail after AMD FSR smooths the picture; too much "

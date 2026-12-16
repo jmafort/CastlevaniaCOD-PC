@@ -709,6 +709,11 @@ in-between images and uses some GPU time. The game still needs to finish each up
   card) AMD FSR takes DLSS's place. The HUD and menus stay sharp. By Calm-Consideration41 (on Linux, this fork's).
 - **Upscaling** - The 3D drawn below the screen's resolution and rebuilt to it by the anti-aliasing: Quality (two
   thirds across), Balanced or Performance (half), for a higher frame rate on a slower graphics card or a handheld.
+  - **DLSS preset K** is on by default for DLSS **Performance** on GeForce RTX 20 and 30 series cards on Windows.
+    It can save considerable GPU time and video memory at high render scales. Fine detail in motion may look
+    different. Select DLSS and Performance in the launcher or F10 to see the switch. Turn it off for NVIDIA's
+    automatic selection. Driver overrides can affect which model runs. Ray Reconstruction uses its own model.
+    Other cards, DLAA, Quality and Balanced keep their previous behavior.
 - **Sharpening** - FSR's and the TAA's, 0 to 100% (30% by default).
 - **Ambient Occlusion** - Off by default. Soft shadow where surfaces meet, Low or High, from the 3D's depth: with
   anti-aliasing it is smoothed over the frames too. By Calm-Consideration41.
@@ -717,11 +722,11 @@ in-between images and uses some GPU time. The game still needs to finish each up
   into about 120 frames for display. At refresh rates such as 60, 144 and 165 Hz the game disables v-sync during
   generation to avoid slowing gameplay. G-SYNC or FreeSync can help prevent tearing. By Calm-Consideration41.
 - **Material Maps and Surface Depth** - See [HD Textures](#hd-textures). By Calm-Consideration41.
-- **Shader Cache** - The game keeps compiled shaders in `cache\shaders` beside the game. On Windows, the game
+- **Shader Cache** - The game stores compiled shaders in `cache/shaders` beside the game. It
   prepares common vertex shaders from your own game files during the opening screens, even on your first
-  launch. If you start with full ray tracing enabled, it also prepares lighting pipelines. You can play while
+  launch. On Windows, starting with full ray tracing also prepares lighting pipelines. You can play while
   this runs. New effects and rooms can still pause briefly while other shaders compile. Keep the cache so
-  the game can reuse them. The launcher can also prepare previously recorded graphics pipelines for a new
+  the game can reuse them. The Windows launcher can also prepare recorded graphics pipelines for a new
   card or driver.
 
 ### General
@@ -939,9 +944,9 @@ Not on Linux:
   light and light shafts, and NVIDIA DLSS Ray Reconstruction. The Linux build draws through vkd3d, which has no
   DirectX ray tracing.
 - **Frame generation**, by AMD FSR 3 or NVIDIA DLSS (and NVIDIA Reflex with it).
-- **Shaders prepared ahead**. Windows can prepare common vertex shaders on first start and previously recorded
-  graphics pipelines on later starts. On Linux the game makes each pipeline as it first needs it, which can
-  cause a pause when a room or an effect first appears.
+- **Preparing graphics pipelines ahead of time**. Both platforms prepare common vertex shaders at startup.
+  Windows also prepares previously recorded graphics pipelines. On Linux the game builds each pipeline on
+  first use, which can cause a pause when a room or effect first appears.
 
 On Linux, but less tested:
 - **AMD FSR 3** anti-aliasing and upscaling: tested in WSL only.

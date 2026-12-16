@@ -8,8 +8,8 @@
   "steps": [
     {"press": "0f:wait:60f", "expect": [
       "total(runlog, r'(\\d+) shaders compiled') >= 10",
-      "cache.platform == 'linux' or total(runlog, r'vertex warmup from the game, (\\d+) prepared') > 0",
-      "cache.platform == 'linux' or total(runlog, r'compiled (\\d+) kept') > 0"
+      "total(runlog, r'vertex warmup from the game, (\\d+) prepared') > 0",
+      "total(runlog, r'compiled (\\d+) kept') > 0"
     ]}
   ]
 }
