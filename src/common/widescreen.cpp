@@ -718,25 +718,29 @@ public:
     // own and would smear. Not a tint over the whole frame, nor the frame drawn back over itself
     bool Reactive() override { return back_buffer_ && !d_.whole && !d_.target; }
 
-    // a 2D quad reads its texture only inside its coordinates (the SDK's TexelBox): sprites, words and figures cut
-    // from a sheet, whose edges upscaled blend in the sheet's next picture (a faint line under each of the pause
-    // menu's figures, beside "Weapon"). Not a whole frame quad (a fill, the frame pass, a picture widened to the
-    // sides past its coordinates), nor one reading a target, nor the world
-    // The Vase's glass particles project v0 onto the screen, then use its console
-    // pixel coordinates for stage 1. Only the area sampled by this quad needs copying.
+    static bool MoveFeedback() {
+        static const bool enabled =
+            !(std::getenv("CV_WIDE_FEEDBACK") && std::atoi(std::getenv("CV_WIDE_FEEDBACK")) == 0);
+        return enabled;
+    }
+
+    // The Vase's vertex program writes the projected position to stage 1 with a constant texture w of 1.
+    // This holds for the strips around the shield as well as its individual quads. The strips used to
+    // copy the whole target dozens of times per frame (#49). Bound every vertex, including strip interiors.
     bool FeedbackBox(const gpu::State& s, const gpu::Assembled& a, int stage, const gpu::TextureDesc& d,
                      const gpu::Target& t, D3D12_BOX& box) override {
         constexpr uint64_t glass = 0xedf77f6cb59dbcbbULL;
         if (d_.program != glass || stage != 1 || !s.ps || ((s.rs[gpu::kRsPsTextureModes] >> 5) & 31) != 1 ||
-            !d_.world || !d.linear || d.width != t.gw || d.height != t.gh || !t.gw || !t.gh || a.vertex_count != 4 ||
+            !d_.world || !d.linear || d.width != t.gw || d.height != t.gh || !t.gw || !t.gh || !t.w || !t.h ||
+            a.topology != gpu::Topology::Triangles || !a.vertex_count ||
             s.vsc[189][3] != 1 || s.vsc[kScreenOffset][3] != 0 || s.vsc[kScreenScale][3] != 1)
             return false;
         const auto& e = a.elements[0];
         if (!(a.regs & 1) || e.buffer >= a.buffer_count || e.format != DXGI_FORMAT_R32G32B32_FLOAT) return false;
         const auto& b = a.buffers[e.buffer];
-        if (!b.src || uint64_t(3) * b.stride + e.offset + 12 > b.bytes) return false;
+        if (!b.src || !b.stride || uint64_t(a.vertex_count - 1) * b.stride + e.offset + 12 > b.bytes) return false;
         Span columns, rows;
-        for (uint32_t i = 0; i < 4; ++i) {
+        for (uint32_t i = 0; i < a.vertex_count; ++i) {
             float v[3];
             std::memcpy(v, b.src + size_t(i) * b.stride + e.offset, sizeof(v));
             auto dot = [&](const auto& c) { return v[0] * c[0] + v[1] * c[1] + v[2] * c[2] + c[3]; };
@@ -748,32 +752,44 @@ public:
             columns.Add(x);
             rows.Add(y);
         }
-        // World draws may squeeze the feedback coordinate about the middle of the
-        // guest frame. Enclose both positions (also covers CV_WIDE_FEEDBACK=0).
-        if (app::Widescreen()) {
+        // Match Position() and Constants(). The glass samples the back buffer in stage 1, with a
+        // regular texture in stage 0. Its world vertices and sample positions move together. For other
+        // targets cover both positions, since they may be shown later at the original aspect ratio.
+        bool direct = back_buffer_ && d_.squeeze && !d_.frame && !d_.whole &&
+                      !d_.stages[0].target && d_.stages[1].target == &t && MoveFeedback();
+        if (app::Widescreen() && MoveFeedback()) {
             float half = d.width * 0.5f, squeeze = Squeeze();
             float left = half + (columns.lo - half) * squeeze;
             float right = half + (columns.hi - half) * squeeze;
+            if (direct) columns = {};
             columns.Add(left);
             columns.Add(right);
         }
-        // Include the half-pixel shift and filter taps. At a texture edge a wrap
-        // or mirror may read the other end, so retain that axis in full.
-        auto bounds = [](Span span, UINT host, UINT guest, UINT& lo, UINT& hi) {
+        // Include the half-pixel shift and filter taps. Clamp sampling can only reach the edge texel.
+        // For wrap or mirror keep the whole axis when the padded range crosses an edge.
+        auto bounds = [direct](Span span, UINT host, UINT guest, uint32_t address, UINT& lo, UINT& hi) {
             float scale = float(host) / guest;
-            float pad = 8 * std::max(1.0f, scale);
+            float pad = (direct ? 2 : 8) * std::max(1.0f, scale);
             float a = std::floor(span.lo * scale - pad), b = std::ceil(span.hi * scale + pad);
+            if (address == 3 || address == 5) {  // D3DTADDRESS_CLAMP or CLAMPTOEDGE
+                a = std::clamp(a, 0.0f, float(host - 1));
+                b = std::clamp(b, 1.0f, float(host));
+            }
             if (a >= 0 && b <= host && a < b) {
                 lo = UINT(a);
                 hi = UINT(b);
             }
         };
         box = {0, 0, 0, t.w, t.h, 1};
-        bounds(columns, t.w, t.gw, box.left, box.right);
-        bounds(rows, t.h, t.gh, box.top, box.bottom);
+        bounds(columns, t.w, t.gw, s.tss[stage][gpu::kTssAddressU], box.left, box.right);
+        bounds(rows, t.h, t.gh, s.tss[stage][gpu::kTssAddressV], box.top, box.bottom);
         return true;
     }
 
+    // a 2D quad reads its texture only inside its coordinates (the SDK's TexelBox): sprites, words and figures cut
+    // from a sheet, whose edges upscaled blend in the sheet's next picture (a faint line under each of the pause
+    // menu's figures, beside "Weapon"). Not a whole frame quad (a fill, the frame pass, a picture widened to the
+    // sides past its coordinates), nor one reading a target, nor the world
     bool TexelBox(float* box) override {
         if (!d_.squeeze || d_.world || d_.whole || d_.target || !d_.textured || d_.count != 4 || d_.box_u.Empty() ||
             d_.box_v.Empty())
@@ -1033,9 +1049,7 @@ public:
         // the rest of the 2D: their glass read the frame a quarter further out from the middle than they stood, and
         // showed it as copies of the letters beside them): that stage's coordinates go with its vertices (Hooks).
         // CV_WIDE_FEEDBACK=0: as before
-        static const bool feedback =
-            !(std::getenv("CV_WIDE_FEEDBACK") && std::atoi(std::getenv("CV_WIDE_FEEDBACK")) == 0);
-        if (feedback && rt && ext[2] == 0 && (std::fabs(ext[0] - 1) > 1e-4f || ext[3] != 0))
+        if (MoveFeedback() && rt && ext[2] == 0 && (std::fabs(ext[0] - 1) > 1e-4f || ext[3] != 0))
             for (int i = 0; i < 4; i++)
                 if (d_.stages[i].target == rt || (i == 0 && refraction)) {
                     ext[6] = float(i + 1);

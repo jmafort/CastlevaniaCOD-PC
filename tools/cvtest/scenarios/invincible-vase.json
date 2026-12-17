@@ -1,6 +1,6 @@
 {
  "name": "invincible-vase",
- "note": "Issue 28. Tiramisu's Invincible Vase at 720p with FSR (aa.kind 1). Hundreds of particles sample the frame; a full copy per particle would cost 3.52 MiB per copy. DJBLOPA's save's fifth devil (ID 5) is made Tiramisu (form 12) with Invincible Vase (43) learned and selected, written through the devil's own record (the live entry devil=, found by ID in either release), after the save's values are checked. Locked on to a skeleton of 5.3, Y casts it: hearts spent in the cast's window and the frame's copies counted in it.",
+ "note": "Issues 28 and 49. Tiramisu's Invincible Vase at 720p with FSR (aa.kind 1). Hundreds of particles sample the frame; a full copy per particle would cost 3.52 MiB per copy. Copying only the quads efficiently still averaged about 0.5 MiB per draw on 1.19.0. DJBLOPA's save's fifth devil (ID 5) is made Tiramisu (form 12) with Invincible Vase (43) learned and selected, written through the devil's own record (the live entry devil=, found by ID in either release), after the save's values are checked. Locked on to a skeleton of 5.3, Y casts it: hearts spent in the cast's window and the frame's copies counted in it.",
  "save": "user19eu",
  "needs": [
   "save:user19eu"
@@ -105,7 +105,7 @@
    "expect": [
     "0 < [d for d in evo.devils if d.id == 5][0].hearts <= 90",
     "total(log, r'([0-9.]+) copies of a target drawn into') > 80",
-    "total(log, r'copies of a target drawn into .([0-9]+) MB') < 1.5 * total(log, r'([0-9.]+) copies of a target drawn into')"
+    "total(log, r'copies of a target drawn into .([0-9]+) MB') < 0.2 * total(log, r'([0-9.]+) copies of a target drawn into')"
    ]
   }
  ]

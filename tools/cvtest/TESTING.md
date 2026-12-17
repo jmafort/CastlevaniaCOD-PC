@@ -29,7 +29,7 @@ Normal play and manual `--record` sessions keep their usual sound.
   `suite.py`, about 30 tests): per release one shared game that boots, plays and touches each headline feature once
   (the sessions `usa` and `eu`), a save of the USA release loaded in the European one, the Brazilian Portuguese
   translation playing, the fixes of the last releases that bit twice (the lock-on marker, the pause menu's last
-  column, the Spanish status names, the European release's Dullahan callback), the localized cells where one
+  column, the Spanish status names, the European release's Dullahan callback, Invincible Vase and skill selection), the localized cells where one
   language broke alone (Spanish), Back + Start's return to the title once (`title-combo`), and the packages as a player installs them (install, update, launcher, discs).
   **Weekly**: everything, one night a week. `suite.py --tier release` plays the release tier and what changed since
   the last release (as `--changed` would; `--since <commit>` another base, with no record); passed with nothing

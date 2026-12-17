@@ -1,5 +1,6 @@
-// Draw progress beside an ability using the chart's own font, color and coordinates.
+// The summoned Devil's ability selection and progress on the Devil chart.
 #include <algorithm>
+#include <array>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -8,6 +9,8 @@
 #include "core/log.h"
 #include "cpu/x86_ops.h"
 
+#define CV_ABILITY_BUTTONS CV_PICK(000428D0, 00042AF0)
+#define CV_ABILITY_KIND CV_PICK(001511F0, 001517B0)
 #define CV_CHART_ROWS CV_PICK(00335ED0, 00337A50)
 #define CV_CHART_SUMMON CV_PICK(001441F0, 00144500)
 #define CV_DEVIL_ACTOR_TYPE CV_PICK(00150BE0, 001511A0)
@@ -15,6 +18,8 @@
 #define CV_CHART_LABEL CV_PICK(0030FC20, 00311430)
 #define CV_CHART_LAYOUT CV_PICK(00367140, 00369200)
 
+X86_EXTERN_FUNC(CV_ORIGINAL(CV_ABILITY_BUTTONS));
+X86_EXTERN_FUNC(CV_ORIGINAL(CV_ABILITY_KIND));
 X86_EXTERN_FUNC(CV_ORIGINAL(CV_CHART_ROWS));
 X86_EXTERN_FUNC(CV_ORIGINAL(CV_CHART_SUMMON));
 X86_EXTERN_FUNC(CV_ORIGINAL(CV_DEVIL_ACTOR_TYPE));
@@ -31,13 +36,12 @@ template<class T> T ReadChart(const uint8_t* base, uint32_t at) {
     return v;
 }
 
-uint32_t ChartRecord(const uint8_t* base, uint32_t form, int32_t id) {
+uint32_t DevilRecord(const uint8_t* base, int32_t id) {
     const auto count = ReadChart<uint32_t>(base, cv::kGold + 4);
     if (id <= 0 || count > 60) return 0;
     for (uint32_t i = 1; i < count; ++i) {
         const auto at = cv::kAttributes - 4 + i * 0x238;
-        if (ReadChart<int32_t>(base, at + 8) == id)
-            return ReadChart<uint32_t>(base, at + 4) == form ? at : 0;
+        if (ReadChart<int32_t>(base, at + 8) == id) return at;
     }
     return 0;
 }
@@ -63,6 +67,31 @@ uint32_t QueryChart(const X86Context& ctx, uint8_t* base, void (*query)(X86Conte
     return call.eax;
 }
 
+// The carousel omits passive abilities. Its cursor counts visible icons until it finds the selection,
+// so a stale selection or a passive first entry puts the cursor just *after* the last icon (#49).
+using Skills = std::array<uint32_t, 12>;
+template<class Kind> constexpr uint32_t VisibleSkill(const Skills& learned, uint32_t selected, Kind kind) {
+    auto visible = [&](uint32_t id) {
+        if (!id || id >= 112) return false;  // 0x929's ability table
+        auto type = kind(id);
+        return type == 1 || type == 3 || type == 4 || type == 5;
+    };
+    if (std::find(learned.begin(), learned.end(), selected) != learned.end() && visible(selected)) return selected;
+    for (auto id : learned)
+        if (visible(id)) return id;
+    return 0;
+}
+
+static_assert([] {
+    // Include a gap, both ends of the twelve-entry list, every usable kind and a passive first entry.
+    constexpr Skills learned{2, 1, 0, 3, 4, 0, 0, 0, 0, 0, 0, 5};
+    auto kind = [](uint32_t id) { return id; };
+    for (uint32_t id : {1u, 3u, 4u, 5u})
+        if (VisibleSkill(learned, id, kind) != id) return false;
+    return VisibleSkill(learned, 2, kind) == 1 && VisibleSkill(learned, 0, kind) == 1 &&
+           VisibleSkill({2, 3}, 1, kind) == 3 && !VisibleSkill({2, 112}, 2, kind) && !VisibleSkill({}, 0, kind);
+}());
+
 struct ChartRow {
     uint32_t record = 0, rows = 0, form = 0;
     AbilityRow data{};
@@ -71,8 +100,8 @@ struct ChartRow {
 ChartRow SelectedRow(const X86Context& ctx, uint8_t* base) {
     const auto form = ReadChart<uint32_t>(base, CV_PICK(0x54DC30, 0x5519B8));
     // The same live actor query that opens the retail chart, including its summon suppression flags.
-    auto record = ChartRecord(base, form, int32_t(QueryChart(ctx, base, CV_ORIGINAL(CV_CHART_SUMMON), 0)));
-    if (!record) return {0, 0, form, {}};
+    auto record = DevilRecord(base, int32_t(QueryChart(ctx, base, CV_ORIGINAL(CV_CHART_SUMMON), 0)));
+    if (!record || ReadChart<uint32_t>(base, record + 4) != form) return {0, 0, form, {}};
     const auto rows = QueryChart(ctx, base, CV_ORIGINAL(CV_CHART_ROWS), form);
     if (!rows || ctx.edi >= ReadChart<uint32_t>(base, rows)) return {};
     return {record, rows + 4, form, ReadChart<AbilityRow>(base, rows + 4 + ctx.edi * sizeof(AbilityRow))};
@@ -95,6 +124,28 @@ int SpecialTarget(const X86Context& ctx, uint8_t* base, const ChartRow& row) {
 // This only describes how to lay out the current draw call. Counts live in the Devil's record.
 struct ChartLayout { int max_width; uint32_t align_x; };
 thread_local ChartLayout layout{};
+}
+
+// Only the ability selector's button read, after fetching attribute 0x3A and before handling the
+// D-pad and cast button. Both releases keep the selection in ESI and a local for the lookup loop.
+// Repair both so the game itself writes the new selection, draws it and casts the same skill.
+X86_FUNC(CV_HOOK(CV_ABILITY_BUTTONS)) {
+    const auto caller = ReadChart<uint32_t>(base, ctx.esp);
+    CV_ORIGINAL(CV_ABILITY_BUTTONS)(ctx, base);
+    if (caller != CV_PICK(0x309BDE, 0x30B3FE)) return;
+    const auto record = DevilRecord(base, int32_t(ctx.ebp));
+    if (!record) return;
+    const auto skills = ReadChart<Skills>(base, record + 0xBC);
+    const auto next = VisibleSkill(skills, ctx.esi, [&](uint32_t id) {
+        return QueryChart(ctx, base, CV_ORIGINAL(CV_ABILITY_KIND), id);
+    });
+    if (!next) {
+        // Both direction loops search until they find a castable skill. Leave mode changes alone.
+        ctx.eax &= ~0xCu;
+    } else if (next != ctx.esi) {
+        ctx.esi = next;
+        std::memcpy(base + ctx.esp + 0x28, &next, sizeof(next));
+    }
 }
 
 // hooks.cpp calls this at the highlighted condition lookup, after retail has decided to use its locked text.

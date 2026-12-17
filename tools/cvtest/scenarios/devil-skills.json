@@ -1,0 +1,241 @@
+{
+ "name": "devil-skills",
+ "note": "Issue 49. Check the live selection before moving, then wrap left and right over passive, empty and obsolete selections. The same game code must handle the command when Y is pressed.",
+ "save": "user19eu",
+ "needs": [
+  "save:user19eu"
+ ],
+ "settings": {
+  "game_language": 1,
+  "width": 1280,
+  "height": 720,
+  "antialiasing": 0,
+  "button_layout": 0,
+  "widescreen": true,
+  "hud_edges": true,
+  "widescreen_aspect": 169
+ },
+ "steps": [
+  {
+   "press": "0:wait:11000"
+  },
+  {
+   "until": "player.active and not cutscene and not loading and not menu",
+   "timeout": 90,
+   "poll": "0:a,90f:wait",
+   "poll_by": [
+    [
+     "cutscene",
+     "0:start,45f:wait"
+    ]
+   ]
+  },
+  {
+   "press": "0f:wait:2f",
+   "note": "the save's fifth devil as saved, before anything is written: its record found by its ID in this release's (telemetry evo.devils), its form 38 with the abilities 18 and 27, 18 selected, 103 of 103 hearts",
+   "expect": [
+    "len([d for d in evo.devils if d.id == 5]) == 1",
+    "[d for d in evo.devils if d.id == 5][0].kind == 38",
+    "[d for d in evo.devils if d.id == 5][0].abilities == [18, 27]",
+    "[d for d in evo.devils if d.id == 5][0].selected == 18",
+    "[d for d in evo.devils if d.id == 5][0].hearts == [d for d in evo.devils if d.id == 5][0].hearts_max == 103"
+   ]
+  },
+  {
+   "press": "0:devil=5/4/12,0:devil=5/A4/0,0:devil=5/18/250,0:devil=5/14/250,0:devil=5/BC/35,0:devil=5/C0/71,0:devil=5/C4/82,0:devil=5/C8/39,0:devil=5/CC/43,0:devil=5/EC/35,2f:wait:3f",
+   "note": "Set only the active record in the test copy. Tiramisu has two passive skills (35, 82) and three command icons (71, 39, 43). Start with the first passive selected."
+  },
+  {
+   "press": "0:warp=5.3,10f:wait:20f",
+   "note": "the hall of skeletons"
+  },
+  {
+   "until": "room == 3 and player.active and not loading and not cutscene",
+   "timeout": 40,
+   "poll_by": [
+    [
+     "cutscene",
+     "0:start,45f:wait"
+    ],
+    [
+     "menu",
+     "0:b,30f:wait"
+    ]
+   ]
+  },
+  {
+   "until": "len(enemies) > 0 and enemies[0].dist < 700 and not modal",
+   "timeout": 90,
+   "poll": "0f:wait:15f",
+   "poll_by": [
+    [
+     "modal",
+     "0:a,50f:wait"
+    ]
+   ]
+  },
+  {
+   "press": "0:heal,0f:wait:40f",
+   "shot": "first-command",
+   "expect": [
+    "[d for d in evo.devils if d.id == 5][0].selected == 71",
+    "screen.find.cursor is not None and screen.find.cursor.n > 45"
+   ],
+   "find": {
+    "cursor": {
+     "box": [
+      0.122,
+      0.811,
+      0.144,
+      0.819
+     ],
+     "min": [
+      148,
+      62,
+      57
+     ],
+     "lead": [
+      "r",
+      40
+     ]
+    }
+   },
+   "note": "Look for the red top edge above the first icon. The old cursor was over empty space one position beyond the third."
+  },
+  {
+   "press": "0:heal,0:devil=5/EC/35,0f:wait:12f",
+   "shot": "wheelpassive",
+   "expect": [
+    "[d for d in evo.devils if d.id == 5][0].selected == 71"
+   ]
+  },
+  {
+   "press": "0:heal,0:devil=5/EC/72,0f:wait:10f",
+   "shot": "wheelnotlearned",
+   "expect": [
+    "[d for d in evo.devils if d.id == 5][0].selected == 71"
+   ]
+  },
+  {
+   "press": "0:heal,0:devil=5/EC/0,0f:wait:5f",
+   "shot": "wheelzero",
+   "expect": [
+    "[d for d in evo.devils if d.id == 5][0].selected == 71"
+   ]
+  },
+  {
+   "press": "0:heal,0f:left:3f,4f:wait:20f",
+   "shot": "wheellast",
+   "expect": [
+    "[d for d in evo.devils if d.id == 5][0].selected == 43",
+    "screen.find.cursor is not None and screen.find.cursor.n > 45"
+   ],
+   "find": {
+    "cursor": {
+     "box": [
+      0.192,
+      0.811,
+      0.214,
+      0.819
+     ],
+     "min": [
+      148,
+      62,
+      57
+     ],
+     "lead": [
+      "r",
+      40
+     ]
+    }
+   }
+  },
+  {
+   "press": "0:heal,0f:right:3f,4f:wait:20f",
+   "shot": "wheelfirst",
+   "expect": [
+    "[d for d in evo.devils if d.id == 5][0].selected == 71"
+   ]
+  },
+  {
+   "press": "0:heal,0f:right:3f,4f:wait:20f",
+   "shot": "wheelafterpassive",
+   "expect": [
+    "[d for d in evo.devils if d.id == 5][0].selected == 39"
+   ]
+  },
+  {
+   "press": "0:heal,0f:left:3f,4f:wait:20f",
+   "shot": "wheelbeforepassive",
+   "expect": [
+    "[d for d in evo.devils if d.id == 5][0].selected == 71"
+   ]
+  },
+  {
+   "press": "0:heal,0f:left:2f,4f:left:2f,8f:left:2f,12f:right:2f,16f:wait:15f",
+   "shot": "wheelquick",
+   "expect": [
+    "[d for d in evo.devils if d.id == 5][0].selected == 39",
+    "screen.find.cursor is not None and screen.find.cursor.n > 45"
+   ],
+   "find": {
+    "cursor": {
+     "box": [
+      0.157,
+      0.811,
+      0.179,
+      0.819
+     ],
+     "min": [
+      148,
+      62,
+      57
+     ],
+     "lead": [
+      "r",
+      40
+     ]
+    }
+   }
+  },
+  {
+   "press": "0:heal,0:devil=5/C0/82,0:devil=5/C4/0,0:devil=5/C8/0,0:devil=5/CC/0,0:devil=5/EC/35,0f:wait:8f",
+   "shot": "wheelhidden",
+   "note": "Remove all commands. Neither D-pad direction can find a target. Both must return without blocking the next game update."
+  },
+  {
+   "press": "0:heal,0f:right:3f,10f:left:3f,18f:wait:30f",
+   "shot": "wheelnone",
+   "expect": [
+    "[d for d in evo.devils if d.id == 5][0].selected == 35"
+   ]
+  },
+  {
+   "press": "0:heal,0:devil=5/C0/43,0:devil=5/1C/100,0f:wait:10f",
+   "shot": "wheelrelearned",
+   "expect": [
+    "[d for d in evo.devils if d.id == 5][0].selected == 43"
+   ],
+   "note": "Add a single command after a passive. The cursor must move to the only visible skill."
+  },
+  {
+   "press": "0:heal,0f:right:3f,10f:left:3f,18f:wait:10f",
+   "shot": "wheelsolo",
+   "expect": [
+    "[d for d in evo.devils if d.id == 5][0].selected == 43"
+   ]
+  },
+  {
+   "press": "0:heal,0f:y:4f,8f:wait:150f",
+   "shot": "wheelvase",
+   "expect": [
+    "[d for d in evo.devils if d.id == 5][0].selected == 43",
+    "0 < [d for d in evo.devils if d.id == 5][0].hearts <= 90"
+   ],
+   "note": "Cast the recovered selection, Invincible Vase, and check that hearts were spent."
+  }
+ ],
+ "env": {
+  "XBE_VIRTUAL_PAD": "1"
+ }
+}

@@ -259,6 +259,7 @@ AREAS_BY_SCENARIO = {
     "chair-feathers": ("camera", "view"),
     "devil-chart": ("devils",), "devil-chart-defeat": ("devils",),
     "invincible-vase": ("devils", "combat"), "steal-words": ("devils", "hud", "text-pc"),
+    "devil-skills": ("devils", "combat", "input-pad"),
     "hud-panel": ("hud", "devils"), "evo-crystals": ("devils",), "evo-crystals-usa": ("devils",),
     "skeleton-exp": ("devils", "combat"),
     "hud-levelup": ("hud", "combat"), "levelup-text": ("hud", "text-pc", "widescreen"),
@@ -439,6 +440,7 @@ RELEASE_ROWS = (
     "wide-1610", "wide-ultra", "lockon",  # SESSIONS wide, without the Executioner's widescreen
     "save-usa", "load-save-eu", "slot-layout", "translation", "lockon-ptbr", "lockon-eu-es", "pause-bars", "status-names-es",
     "camera-framing", "lock-tilt", "lockon-new", "subtitles", "dullahan-eu",
+    "invincible-vase", "devil-skills-eu",  # #49: feedback bandwidth and the cursor after a passive ability
     "title-combo",  # 1.15: Back + Start back to the title in the same game, then Continue and Load (the core case)
     "quit-pad",  # issue 39: the menu's Quit game by controller, the game ended by itself with code 0 (about a minute)
     "quit-title", "quit-pause-eu", "quit-sound",
@@ -848,6 +850,8 @@ def tests():
                  test="big-bang-43", needs=["save:user19eu"]),
         scenario("big-bang", *eu, test="big-bang-eu", needs=["eu", "save:user19eu"]),
         scenario("invincible-vase", needs=["save:user19eu", "vendor"], env=folder_env("vendor", "CV_VENDOR_DIR")),
+        scenario("devil-skills", needs=["save:user19eu"]),
+        scenario("devil-skills", *eu, test="devil-skills-eu", needs=["eu", "save:user19eu"]),
         # and on the European release: the devil's record found by its ID there (telemetry evo.devils, live devil=)
         *(scenario(name, *eu, test=name + "-eu", needs=["eu", "save:user19eu", "vendor"],
                    env=folder_env("vendor", "CV_VENDOR_DIR")) for name in ("chain-punch", "invincible-vase")),
