@@ -29,6 +29,18 @@ struct TitleCursor {
     }
 };
 
+// The title draws through the game's black fade even before and after input.
+constexpr uint8_t Brightness(float value) {
+    return !(value > 0) ? 0 : value >= 128.f ? 128 : uint8_t(value + .5f);
+}
+
+constexpr uint32_t Shade(uint32_t color, uint8_t light) {
+    if (light == 128) return color;
+    uint32_t rb = (color & 0x00ff00ffu) * light / 128;
+    uint32_t g = (color & 0x0000ff00u) * light / 128;
+    return (color & 0xff000000u) | (rb & 0x00ff00ffu) | (g & 0x0000ff00u);
+}
+
 void Row(bool title, int y, bool selected);
 void Ask(bool title);
 void Cancel();

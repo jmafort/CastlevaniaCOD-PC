@@ -16,6 +16,7 @@
 #include <atomic>
 #include <cmath>
 #include <cstdio>
+#include <cstring>
 #include <filesystem>
 #include <mutex>
 #include <string>
@@ -34,6 +35,7 @@
 #include "common/native_quit.h"
 #include "common/new_game_plus.h"
 #include "common/picture.h"
+#include "common/quit_art.h"
 #include "common/release.h"
 #include "xdk/d3d8.h"
 #include "common/translation_packs.h"
@@ -43,6 +45,7 @@
 #include "audio/audio.h"
 #include "gpu/backend.h"
 #include "gpu/raytrace.h"
+#include "kernel/memory.h"
 
 using words::F;
 using words::T;
@@ -1573,6 +1576,33 @@ struct RowState {
 };
 std::atomic<RowState> drawn{};
 
+bool DrawWord(bool title, const char* text, float x, float y, float sy, uint8_t light) {
+    const auto& word = art::Current(title).At(sy * app::Get().render_percent / 100.f);
+    if (word.text != text || word.triangles.empty()) return false;
+    auto* dl = ImGui::GetForegroundDrawList();
+    float dx = sy * (7.f / 6.f) / word.scale, dy = sy / word.scale;
+    // The original sprites line up with pixel centres on a 512 x 448 grid.
+    const float aspect = app::Widescreen() ? app::WideAspect() : 4.f / 3.f;
+    const ImVec2 origin{x - (word.width * dx + 448.f * sy * aspect / 512.f) * .5f,
+                        y - (word.height * dy + sy) * .5f};
+    const ImVec2 uv = ImGui::GetFontTexUvWhitePixel();
+    // Use the atlas's white pixel for the sampled vertex colors. The draw
+    // list handles offsets the same way as the rest of the overlay.
+    dl->PrimReserve(int(word.triangles.size()), int(word.vertices.size()));
+    unsigned first = dl->_VtxCurrentIdx;
+    for (auto index : word.triangles) dl->PrimWriteIdx(ImDrawIdx(first + index));
+    for (const auto& v : word.vertices)
+        dl->PrimWriteVtx({origin.x + (v.x + .5f) * dx, origin.y + (v.y + .5f) * dy}, uv, Shade(v.color, light));
+    if (g_marks.On()) {
+        g_marks.Text(text);
+        g_marks.Rect(title ? "native.title" : "native.pause", origin,
+                     {origin.x + word.width * dx, origin.y + word.height * dy});
+        g_marks.Text(title ? "art.title" : "art.pause");
+        if (word.scale > 1) g_marks.Text("art.hd");
+    }
+    return true;
+}
+
 }  // namespace
 
 void Row(bool title, int y, bool selected) {
@@ -1631,16 +1661,21 @@ void Draw() {
     auto word = [lang](words::Key k) { return words::kRows[k.row].text[lang]; };
     if (visible) {
         bool title = row.title;
+        // The game updates the screen fade after submitting the sprites.
+        // Read it at presentation, when the overlay joins the same frame.
+        float fade = 128.f;
+        if (title && mem::Base()) std::memcpy(&fade, mem::Base() + CV_PICK(0x99E648, 0x9A5A58), sizeof(fade));
+        uint8_t light = Brightness(fade);
         auto picture = cv::Picture(size.x, size.y, app::Widescreen() ? app::WideAspect() : 4.f / 3.f);
         float sy = picture.height / 448.f;
         float x = size.x * 0.5f + (title ? 0 : 12.f * picture.height / 384.f);
         ImFont* font = label_font;
         if (!font || (lang == words::kRu && !font->FindGlyphNoFallback(0x0412))) font = ImGui::GetFont();
         // Both sprite sheets shade white to silver. The pause labels have a lighter base.
-        if (sy > 0)
+        if (light && sy > 0 && !DrawWord(title, word("Quit"), x, picture.top + row.center * sy, sy, light))
             NativeText(font, sy * (title ? 24 : 22), word("Quit"), x, picture.top + (row.center + 1) * sy,
-                       sy * (title ? 188 : 92), IM_COL32_WHITE, title ? "native.title" : "native.pause",
-                       title ? IM_COL32(192, 190, 192, 255) : IM_COL32(208, 206, 208, 255));
+                       sy * (title ? 188 : 92), Shade(IM_COL32_WHITE, light), title ? "native.title" : "native.pause",
+                       Shade(title ? IM_COL32(192, 190, 192, 255) : IM_COL32(208, 206, 208, 255), light));
         if (row.selected) g_marks.Text("native.focus");
     }
     if (!asking) return;

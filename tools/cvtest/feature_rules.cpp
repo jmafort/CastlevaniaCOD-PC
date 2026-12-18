@@ -10,6 +10,7 @@
 #include "common/native_quit.h"
 #include "common/new_game_plus.h"
 #include "common/picture.h"
+#include "common/quit_art.h"
 
 namespace {
 
@@ -160,6 +161,77 @@ void TitleRules() {
     }
 }
 
+void QuitArtRules() {
+    using namespace native_quit::art;
+    using native_quit::Brightness;
+    using native_quit::Shade;
+    assert(Brightness(0) == 0 && Brightness(128) == 128 && Brightness(300) == 128);
+    assert(Brightness(0.49f) == 0 && Brightness(0.50f) == 1 && Brightness(-4) == 0);
+    assert(Brightness(std::numeric_limits<float>::quiet_NaN()) == 0);
+    constexpr uint32_t ink = 0x9ffcb854u;
+    assert(Shade(ink, 128) == ink);
+    assert(Shade(ink, 64) == 0x9f7e5c2au);
+    assert(Shade(ink, 0) == 0x9f000000u);
+    Label label;
+    assert(&label.At(4.f) == &label.normal);
+    label.large.vertices.push_back({0, 0, ink});
+    assert(&label.At(1.5f) == &label.normal && &label.At(4.f) == &label.large);
+    assert(!Find(0, kTitleInk));
+    // A pack with an empty Continue strip cannot supply the u in Quit.
+    assert(Compose(kWords[0], 1, [](float, float v, bool) { return v >= 72 ? 0xffffffffu : 0u; }).vertices.empty());
+    for (const auto& word : kWords) {
+        assert(Find(word.sheet, word.title ? kTitleInk : kPauseInk) == &word);
+        assert(!Find(word.sheet, word.title ? kPauseInk : kTitleInk));
+        assert(Compose(word, 1, [](float, float, bool) { return 0u; }).vertices.empty());
+        assert(Compose(word, 1, [](float, float, bool extra) { return extra ? 0xffffffffu : 0u; }).vertices.empty());
+        for (int detail : {0, 1, 2, 3, 4, 8}) {
+            bool heading = false;
+            auto stamp = Compose(word, detail, [&](float u, float v, bool extra) {
+                assert(u >= 0 && u < 256 && v >= 0 && v < 256);
+                heading |= extra;
+                return 0xff000000u | (uint32_t(v) << 8) | uint32_t(u);
+            });
+            assert(heading == (word.heading.archive != nullptr));
+            assert(stamp.text == word.text && stamp.scale == std::clamp(detail, 1, 4));
+            assert(stamp.width * stamp.height < UINT16_MAX);
+            assert(!stamp.triangles.empty() && stamp.triangles.size() % 6 == 0);
+            for (auto i : stamp.triangles) assert(i < stamp.vertices.size());
+            for (auto p : stamp.vertices) assert(p.x < stamp.width && p.y < stamp.height);
+        }
+    }
+    // The first part of both English words comes from the O in Options.
+    // The tail belongs below it, never over a bright existing stroke.
+    for (bool title : {false, true}) {
+        float baseline = title ? 20.f : 18.f;
+        assert(Tail(5, baseline, title, 0) >> 24);
+        assert(Tail(5, baseline, title, 0xffffffffu) == 0xffffffffu);
+        assert(!Tail(5, baseline - 4, title, 0));
+        assert(!Tail(20, baseline + 2, title, 0));
+    }
+
+    // A missing, short or malformed heading must leave the fallback available.
+    std::vector<uint8_t> dar(64 + 256 + 256 * 256);
+    auto put = [&](size_t pos, uint32_t n) { std::memcpy(dar.data() + pos, &n, 4); };
+    put(16, 2);
+    put(48, 23);
+    put(52, 2);
+    put(56, 16);
+    put(60, 256 + 256 * 256);
+    assert(HeadingPixels(dar, 23) == dar.data() + 64 + 256);
+    assert(!HeadingPixels(dar, 24));
+    put(52, 1);
+    assert(!HeadingPixels(dar, 23));
+    put(52, 2);
+    put(56, UINT32_MAX);
+    assert(!HeadingPixels(dar, 23));
+    put(56, 16);
+    dar.pop_back();
+    assert(!HeadingPixels(dar, 23));
+    put(16, UINT32_MAX);
+    assert(!HeadingPixels(dar, 23));
+    assert(!HeadingPixels({}, 23));
+}
+
 void PictureRules() {
     using cv::Picture;
     auto wide = Picture(3440, 1440, 3440.f / 1440.f);
@@ -252,7 +324,8 @@ void MapRules() {
 int main() {
     SaveRules();
     TitleRules();
+    QuitArtRules();
     PictureRules();
     MapRules();
-    std::puts("New Game+, title cursor, picture and minimap rules passed");
+    std::puts("New Game+, title cursor, Quit artwork, picture and minimap rules passed");
 }

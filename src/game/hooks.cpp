@@ -698,8 +698,7 @@ X86_FUNC(CV_HOOK(CV_TITLE_XY)) {
         if (!word && quit) row = count;
         y = first + row * spacing - offset;
         std::memcpy(base + ctx.esp + 12, &y, 4);
-        if (word && row == 0 && base[CV_PICK(0xB29278, 0xB30BDC)] == 1)
-            native_quit::Row(true, first + count * spacing, quit);
+        if (word && row == 0) native_quit::Row(true, first + count * spacing, quit);
     }
     CV_ORIGINAL(CV_TITLE_XY)(ctx, base);
 }

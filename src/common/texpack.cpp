@@ -70,8 +70,10 @@
 #include "core/log.h"
 #include "gpu/ext.h"
 #include "gpu/texture.h"
+#include "kernel/kernel.h"
 #include "ps2_buttons.h"
 #include "ps2_cells.h"
+#include "quit_art.h"
 
 bool g_texture_pack = true;         // settings file: texture_pack
 bool g_texture_pack_materials = true;  // texture_pack_materials: a pack's material maps (manifest.json) too
@@ -589,6 +591,7 @@ public:
         Key tried{};
         // the pack off (or its pictures not indexed yet): the game's own texture, the census as without a pack
         uint64_t id = g_texture_pack && ready_ ? Match(d, guest, palette, tried) : 0;
+        MenuLetters(d, guest, palette, tried);
         asked_.fetch_add(1, std::memory_order_relaxed);
         if (id) matched_.fetch_add(1, std::memory_order_relaxed);
         Census(d, guest, palette, id, tried);
@@ -685,6 +688,84 @@ public:
                 if (u.bound) w.size = u.size;
             }
         }
+    }
+
+    // The title sheets in three languages are missing letters. Read the
+    // corresponding heading once, from the mounted game or translation.
+    uint64_t heading_hash_ = 0;
+    std::vector<uint8_t> heading_;
+    uint32_t heading_ink_[16]{};
+    bool LoadHeading(const native_quit::art::Heading& h, const uint32_t* palette) {
+        if (!h.archive) return true;
+        if (heading_hash_ == h.hash) return !heading_.empty();
+        heading_hash_ = h.hash;
+        heading_.clear();
+        std::vector<uint8_t> file;
+        if (!kernel::ReadGameFile(std::string("D:\\data\\") + h.archive + ".dar", file)) return false;
+        const auto* source = native_quit::art::HeadingPixels(file, h.id);
+        if (!source || XXH3_64bits(source, 256 * 256) != h.hash) return false;
+        gpu::TextureDesc d{};
+        d.format = 0x0b;
+        d.width = d.height = 256;
+        if (!gpu::PaletteIndices(d, source, heading_) || heading_.size() != 256 * 256 ||
+            std::any_of(heading_.begin(), heading_.end(), [](uint8_t i) { return i >= 16; })) {
+            heading_.clear();
+            return false;
+        }
+        for (int i = 0; i < 16; ++i) heading_ink_[i] = MenuPixel(palette[i]);
+        return true;
+    }
+
+    static uint32_t MenuPixel(uint32_t c) {
+        return (c & 0xff00ff00u) | ((c >> 16) & 255u) | ((c & 255u) << 16);
+    }
+
+    void MenuLetters(const gpu::TextureDesc& d, const uint8_t* guest, const uint32_t* palette, Key key) {
+        namespace art = native_quit::art;
+        if (!guest || !palette || d.width != 256 || d.height != 256 || d.depth > 1 || d.cube) return;
+        if (!key.palette) key.palette = PaletteHash(palette, 16);
+        if (key.palette != art::kTitleInk && key.palette != art::kPauseInk) return;
+        if (key.texture && !art::Find(key.texture, key.palette)) return;
+        std::vector<uint8_t> idx;
+        if (!gpu::PaletteIndices(d, guest, idx) || idx.size() != 256 * 256) return;
+        if (!key.texture) key.texture = TextureHash(idx, 256, 256, true);
+        if (auto word = art::Find(key.texture, key.palette)) {
+            if (!LoadHeading(word->heading, palette)) return;
+            auto& label = art::Current(word->title);
+            label.large = {};
+            label.normal = art::Compose(*word, 1, [&](float u, float v, bool extra) {
+                int at = int(v) * 256 + int(u);
+                return extra ? heading_ink_[heading_[at]] : MenuPixel(palette[idx[at]]);
+            });
+        }
+    }
+
+    void PackLetters(const native_quit::art::Word& word, const gpu::Picture& r) {
+        namespace art = native_quit::art;
+        if (word.heading.archive && (heading_hash_ != word.heading.hash || heading_.empty())) return;
+        // Use the pack's own mip levels. At small sizes, drawing every texel
+        // of the largest picture would make the label sharper than the menu.
+        auto stamp = [&](int detail) {
+            size_t level = 0;
+            uint32_t w = r.width, h = r.height;
+            while (w >= 512u * detail && h >= 512u * detail && level + 1 < r.levels.size()) {
+                w /= 2;
+                h /= 2;
+                ++level;
+            }
+            if (!w || !h || r.levels.empty() || r.levels[level].size() != size_t(w) * h * 4) return art::Stamp{};
+            return art::Compose(word, int(w / 256), [&](float u, float v, bool extra) {
+                if (extra) return heading_ink_[heading_[int(v) * 256 + int(u)]];
+                size_t at = size_t(v * h / 256) * w + size_t(u * w / 256);
+                auto p = r.levels[level].data() + 4 * at;
+                return p[2] | uint32_t(p[1]) << 8 | uint32_t(p[0]) << 16 | uint32_t(p[3]) << 24;
+            });
+        };
+        auto& label = art::Current(word.title);
+        auto normal = stamp(2);
+        if (normal.vertices.empty()) return;  // keep the game's own lettering
+        label.normal = std::move(normal);
+        if (label.normal.scale < int(r.width / 256)) label.large = stamp(4);
     }
 
     // the PS2 layout's icons where the pack has none for the button sheet (or is off): the Xbox sheet as the game
@@ -838,6 +919,9 @@ public:
         if (e.stage == Stage::Failed) return std::make_shared<gpu::Replacement>();  // empty: drawn as it was
         if (e.stage != Stage::Ready) return nullptr;
         e.stage = Stage::Idle;  // the renderer keeps it now; loaded again should it drop it
+        const auto& key = keys_[size_t(id - 1)];
+        if (const auto* word = native_quit::art::Find(key.texture, key.palette))
+            PackLetters(*word, *e.pixels);
         if (Observing()) {
             std::lock_guard obs(obs_m_);
             const gpu::Material* m = e.pixels->material.get();
