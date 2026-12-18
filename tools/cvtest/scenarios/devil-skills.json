@@ -222,17 +222,26 @@
    "press": "0:heal,0f:right:3f,10f:left:3f,18f:wait:10f",
    "shot": "wheelsolo",
    "expect": [
-    "[d for d in evo.devils if d.id == 5][0].selected == 43"
-   ]
+    "[d for d in evo.devils if d.id == 5][0].selected == 43",
+    "devil_out.id == 5 and devil_out.hearts == 100"
+   ],
+   "find": {
+    "ready": {
+     "box": [0.120, 0.835, 0.142, 0.865],
+     "min": [210, 90, 0]
+    }
+   }
   },
   {
-   "press": "0:heal,0f:y:4f,8f:wait:150f",
+   "until": "shots['wheelsolo'].find.ready is not None or devil_out.hearts != 100",
+   "poll": "0:heal,0f:y:4f,8f:wait:150f",
+   "timeout": 10,
    "shot": "wheelvase",
    "expect": [
     "[d for d in evo.devils if d.id == 5][0].selected == 43",
-    "0 < [d for d in evo.devils if d.id == 5][0].hearts <= 90"
+    "[d for d in evo.devils if d.id == 5][0].hearts == 70"
    ],
-   "note": "Cast the recovered selection, Invincible Vase, and check that hearts were spent."
+   "note": "A bright Vase icon must cast on the first press. If Tiramisu is already attacking a skeleton, the game dims the icon and can ignore Y. Only then allow another press. Require exactly one 30-heart cast."
   }
  ],
  "env": {
