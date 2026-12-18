@@ -224,8 +224,9 @@ tests of an area (TESTING.md, focused runs).
 
 - `quit-title`, `quit-title-eu` and `quit-title-ptbr` wrap through Quit in both directions and check that Start
   held on the entry cannot answer its question. No and B return to the selection. Explicit Yes exits cleanly.
-  The tests check the white and silver parts of the lettering. Five consecutive frames from Quit to Options
-  must show the glow changing rows without flashing on New Game.
+  The tests check the white and silver parts of the lettering. They sample five consecutive frames for each
+  direction between Options and Quit and for both wraps between Quit and New Game. The glow must change
+  rows on the same frame as the native cursor without briefly lighting another row.
 - `quit-languages` switches through all seven launcher languages while the English game's question is open.
   The label, question and answers stay in English. The EU and PT-BR cases check the game's own language.
 - `quit-sound` simulates an unlocked Sound Select in an isolated US test game. The fourth line still opens
