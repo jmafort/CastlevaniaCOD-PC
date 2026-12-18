@@ -31,6 +31,7 @@
 #include "common/keys.h"
 #include "common/marks.h"
 #include "common/native_quit.h"
+#include "common/new_game_plus.h"
 #include "common/release.h"
 #include "xdk/d3d8.h"
 #include "common/translation_packs.h"
@@ -63,6 +64,8 @@ bool g_invert_camera_y = false;  // and up and down
 uint32_t g_fov = 100;            // percent of the game's field of view in play (game/view.cpp)
 uint32_t g_draw_distance = 100;  // percent of the game's far plane (game/view.cpp)
 uint32_t g_fog_distance = 100;   // percent of the game's fog distance, 0 for none (game/view.cpp)
+namespace minimap { ImVec2 Draw(bool enabled); }
+bool g_minimap = false;
 bool g_hud_edges = true;         // widescreen: the HUD at the screen's corners rather than the 4:3 middle (widescreen.cpp)
 // surfaces with an HD texture pack's material maps seen into: 0 off, 1 low, 2 high (the SDK's gpu::g_surface_depth)
 uint32_t g_surface_depth = 0;
@@ -91,6 +94,8 @@ uint32_t g_volume = 100, g_music_volume = 100, g_effects_volume = 100;
 uint32_t g_rt_quality = 3;
 extern bool g_menu_spread;       // widescreen.cpp: the pause menu's columns toward the screen's sides
 extern std::string g_translation;  // translation.cpp: a fan translation's folder in mods, empty none
+int RoomId();                     // telemetry.cpp
+bool GameplayHudVisible();
 bool TranslationActive();         // translation.cpp: the catalog actually loaded
 extern bool g_translation_dub;     // translation.cpp: its voices too
 extern bool g_hd_movies;         // movies.cpp: a movie pack's HD movies drawn
@@ -812,6 +817,9 @@ void WidescreenRows(bool& save) {
                                              "buttons in the middle, rather than all of it in the 4:3 middle."));
     save |= Check("##menuspread", &g_menu_spread);
     ImGui::EndDisabled();
+    Row(T("Minimap"), T("Show the current floor in the upper right during play. Area maps reveal "
+                        "additional rooms in gray."));
+    save |= Check("##minimap", &g_minimap);
     ImGui::EndTable();
 }
 
@@ -1150,6 +1158,7 @@ void Defaults() {
     g_fov = 100;
     g_draw_distance = g_fog_distance = 100;
     g_hud_edges = true;
+    g_minimap = false;
     g_sprint = 0;
     g_sprint_stays = false;
     g_speed_up = 2;
@@ -1450,6 +1459,97 @@ bool MenuOpen() { return g_open; }
 
 // The cursor and backdrop are retail sprites. Match the running game's text, even
 // when the launcher and the F10 settings menu use a different language.
+namespace {
+int GameLanguage() {
+    if (cv::kEurope) {
+        switch (app::kGame.language()) {
+            case 3: return words::kDe;
+            case 4: return words::kFr;
+            case 5: return words::kEs;
+            case 6: return words::kIt;
+        }
+    }
+    if (TranslationActive() && g_translation == "PTBR-PS2") return words::kPt;
+    return words::kEn;
+}
+
+void NativeText(ImFont* font, float fs, const char* str, float x, float y, float limit, ImU32 color,
+                const char* mark) {
+    ImDrawList* dl = ImGui::GetForegroundDrawList();
+    ImVec2 dim = font->CalcTextSizeA(fs, FLT_MAX, 0, str);
+    if (dim.x > limit) {
+        fs *= limit / dim.x;
+        dim = font->CalcTextSizeA(fs, FLT_MAX, 0, str);
+    }
+    ImVec2 pos{std::round(x - dim.x / 2), std::round(y - fs * 0.5f)};
+    float edge = std::max(1.f, std::round(fs * 0.034f));
+    for (float dx : {-edge, edge})
+        for (float dy : {-edge, edge})
+            dl->AddText(font, fs, {pos.x + dx, pos.y + dy}, IM_COL32(0, 3, 14, 245), str);
+    dl->AddText(font, fs, pos, color, str);
+    if (g_marks.On()) {
+        g_marks.Text(str);
+        g_marks.Rect(mark, pos, {pos.x + dim.x, pos.y + fs});
+    }
+}
+
+void DrawNewGamePlus() {
+    auto p = ngplus::Current();
+    static int deferred = 0;
+    static double expires = 0;
+    if (int room = ngplus::TakeFullNotice()) {
+        deferred = room;
+        expires = ImGui::GetTime() + 7.0;
+    }
+    if (deferred && (RoomId() != deferred || ImGui::GetTime() >= expires)) deferred = 0;
+    if (!p.source && !p.empty && !(deferred && GameplayHudVisible())) return;
+    const int lang = GameLanguage();
+    auto word = [lang](words::Key k) { return words::kRows[k.row].text[lang]; };
+    auto binding = [&](int control, const char* xbox, words::Key ps2) {
+        std::string label = g_button_layout == 1 ? word(ps2) : xbox;
+        uint32_t k = KeysOf(control);
+        if (k) label += " / " + KeyName((k & 0xFFFF) ? k & 0xFFFF : k >> 16);
+        return label;
+    };
+
+    ImVec2 size = ImGui::GetIO().DisplaySize;
+    ImDrawList* dl = ImGui::GetForegroundDrawList();
+    float u = std::min(size.x / 640.f, size.y / 448.f), cx = size.x / 2, cy = size.y / 2;
+    constexpr ImU32 gold = IM_COL32(255, 224, 143, 255), pale = IM_COL32(210, 227, 255, 255);
+    auto line = [&](float y, float height, const std::string& label, ImU32 ink, const char* mark) {
+        NativeText(ImGui::GetFont(), height * u, label.c_str(), cx, y, 456 * u, ink, mark);
+    };
+    if (!p.source && !p.empty) {
+        dl->AddRectFilled({cx - 232 * u, cy + 100 * u}, {cx + 232 * u, cy + 131 * u}, IM_COL32(3, 13, 48, 206));
+        line(cy + 115 * u, 17, word("I.D. roster full. Make room at Julia's shop and return."), gold, "ngplus.full");
+        return;
+    }
+    if (!p.target) {
+        std::string hint;
+        if (!p.empty) hint = word("New Game+ needs an empty slot.");
+        else if (!p.source) hint = word("Highlight a completed save for New Game+.");
+        else hint = binding(cv::kKeyY, "Y", "Triangle") + "    " + word("New Game+");
+        dl->AddRectFilled({cx - 232 * u, 10 * u}, {cx + 232 * u, 41 * u}, IM_COL32(3, 13, 48, 206));
+        line(25 * u, 18, hint, gold, "ngplus.hint");
+        return;
+    }
+    dl->AddRectFilled({0, 0}, size, IM_COL32(0, 0, 12, 140));
+    dl->AddRectFilled({cx - 244 * u, cy - 89 * u}, {cx + 244 * u, cy + 89 * u}, IM_COL32(3, 13, 48, 248));
+    dl->AddRect({cx - 244 * u, cy - 89 * u}, {cx + 244 * u, cy + 89 * u}, IM_COL32(129, 189, 240, 255), 0, 0, u);
+    dl->AddRect({cx - 240 * u, cy - 85 * u}, {cx + 240 * u, cy + 85 * u}, IM_COL32(36, 85, 133, 255));
+    const char* mode = p.mode == 2 ? "Trevor" : p.mode == 1 ? "Crazy" : "Hector";
+    line(cy - 64 * u, 22, std::string(word("New Game+")) + "   /   " + mode, gold, "ngplus.title");
+    line(cy - 35 * u, 16, std::string(word("Source slot")) + " " + std::to_string(p.source), pale, "ngplus.from");
+    std::string target = std::string(word("Empty slot")) + " " + std::to_string(p.target);
+    if (p.empty > 1) target = "<    " + target + "    >";
+    dl->AddRectFilled({cx - 152 * u, cy - 18 * u}, {cx + 152 * u, cy + 15 * u}, IM_COL32(111, 41, 127, 255), 3 * u);
+    line(cy - 2 * u, 20, target, IM_COL32_WHITE, "ngplus.to");
+    line(cy + 32 * u, 16, word("Your original save will stay unchanged."), pale, "ngplus.keep");
+    line(cy + 63 * u, 16, binding(cv::kKeyA, "A", "Cross") + "  " + word("Start game") + "       " +
+                         binding(cv::kKeyB, "B", "Circle") + "  " + word("Cancel"), gold, "ngplus.actions");
+}
+}  // namespace
+
 namespace native_quit {
 namespace {
 enum class Question { Off, No, Yes, Drain, Close };
@@ -1465,18 +1565,6 @@ struct RowState {
 };
 std::atomic<RowState> drawn{};
 
-int Language() {
-    if (cv::kEurope) {
-        switch (app::kGame.language()) {
-            case 3: return words::kDe;
-            case 4: return words::kFr;
-            case 5: return words::kEs;
-            case 6: return words::kIt;
-        }
-    }
-    if (TranslationActive() && g_translation == "PTBR-PS2") return words::kPt;
-    return words::kEn;
-}
 }  // namespace
 
 void Row(bool title, int y, bool selected) {
@@ -1531,33 +1619,15 @@ void Draw() {
     if (!visible && !asking) return;
     ImVec2 size = ImGui::GetIO().DisplaySize;
     ImDrawList* dl = ImGui::GetForegroundDrawList();
-    int lang = Language();
+    int lang = GameLanguage();
     auto word = [lang](words::Key k) { return words::kRows[k.row].text[lang]; };
-    auto text = [&](ImFont* font, float fs, const char* str, float x, float y, float limit, ImU32 color,
-                    const char* mark) {
-        ImVec2 dim = font->CalcTextSizeA(fs, FLT_MAX, 0, str);
-        if (dim.x > limit) {
-            fs *= limit / dim.x;
-            dim = font->CalcTextSizeA(fs, FLT_MAX, 0, str);
-        }
-        ImVec2 pos{std::round(x - dim.x / 2), std::round(y - fs * 0.5f)};
-        float edge = std::max(1.f, std::round(fs * 0.034f));
-        for (float dx : {-edge, edge})
-            for (float dy : {-edge, edge})
-                dl->AddText(font, fs, {pos.x + dx, pos.y + dy}, IM_COL32(0, 3, 14, 245), str);
-        dl->AddText(font, fs, pos, color, str);
-        if (g_marks.On()) {
-            g_marks.Text(str);
-            g_marks.Rect(mark, pos, {pos.x + dim.x, pos.y + fs});
-        }
-    };
     if (visible) {
         bool title = row.title;
         float sy = size.y / 448.f;
         float x = size.x * 0.5f + (title ? 0 : 12.f * size.y / 384.f);
         ImFont* font = label_font;
         if (!font || (lang == words::kRu && !font->FindGlyphNoFallback(0x0412))) font = ImGui::GetFont();
-        text(font, sy * (title ? 24 : 22), word("Quit"), x, (row.center + 1) * sy,
+        NativeText(font, sy * (title ? 24 : 22), word("Quit"), x, (row.center + 1) * sy,
              sy * (title ? 188 : 92), IM_COL32(238, 237, 223, 255),
              title ? "native.title" : "native.pause");
         if (row.selected) g_marks.Text("native.focus");
@@ -1570,12 +1640,12 @@ void Draw() {
     dl->AddRect({cx - 260*u, cy - 45*u}, {cx + 260*u, cy + 45*u}, IM_COL32(36, 85, 133, 255));
     const char* prompt = from_title ? word("Quit the game?") :
                                       word("Quit the game and lose any progress since the last save?");
-    text(ImGui::GetFont(), 19*u, prompt, cx, cy - 18*u, 490*u, IM_COL32_WHITE, "native.ask");
+    NativeText(ImGui::GetFont(), 19*u, prompt, cx, cy - 18*u, 490*u, IM_COL32_WHITE, "native.ask");
     for (bool yes : {true, false}) {
         bool selected = (q == Question::Yes) == yes;
         float x = cx + (yes ? -70 : 70)*u;
         if (selected) dl->AddRectFilled({x-60*u, cy+4*u}, {x+60*u, cy+34*u}, IM_COL32(111, 41, 127, 255), 3*u);
-        text(ImGui::GetFont(), 20*u, yes ? word("Yes") : word("No"), x, cy + 19*u, 110*u,
+        NativeText(ImGui::GetFont(), 20*u, yes ? word("Yes") : word("No"), x, cy + 19*u, 110*u,
              selected ? IM_COL32_WHITE : IM_COL32(175, 190, 220, 255), yes ? "native.yes" : "native.no");
     }
     g_marks.Text(q == Question::Yes ? "native.focus.yes" : "native.focus.no");
@@ -1787,6 +1857,7 @@ void MenuUi(double fps) {
         dl->AddText({at.x + 2, at.y + 2}, IM_COL32(0, 0, 0, 200), text);
         dl->AddText(at, IM_COL32(255, 230, 140, 255), text);
     }
+    ImVec2 corner = minimap::Draw(g_minimap && !g_open && !native_quit::Active());
     if (uint32_t times = app::Speed(); times > 1) {
         // the speed-up on (keyboard.cpp): a fast-forward sign and the speed at the screen's top right, where the
         // game draws nothing in play, its size the screen's (as the HUD's), whatever the menu's font size
@@ -1797,7 +1868,8 @@ void MenuUi(double fps) {
         float h = std::max(18.0f, io.DisplaySize.y * 0.03f), margin = io.DisplaySize.y * 0.025f, w = h * 0.45f;
         float shade = std::max(1.0f, std::round(h / 9));
         ImVec2 size = font->CalcTextSizeA(h, FLT_MAX, 0, text);
-        float x = io.DisplaySize.x - margin - size.x, y = margin;
+        float x = (corner.x > 0 ? corner.x : io.DisplaySize.x - margin) - size.x;
+        float y = std::max(margin, corner.y);
         const ImU32 kShade = IM_COL32(0, 0, 0, 200), kGold = IM_COL32(255, 230, 140, 255);
         for (int i = 0; i < 2; i++) {
             float a = x - h * 0.35f - (2 - i) * w;
@@ -1829,6 +1901,7 @@ void MenuUi(double fps) {
     static bool shown = false;  // the menu drawn the frame before
     if (!g_open) {
         native_quit::Draw();
+        DrawNewGamePlus();
         busy_was = shown = false;
         g_quit_asking = false;  // Quit game's question goes with the menu
         g_title_asking = false;  // and Return to title's

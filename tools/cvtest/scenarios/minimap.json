@@ -1,0 +1,33 @@
+{
+  "name": "minimap",
+  "after": "load-save.json",
+  "note": "Enable the map in Display while playing in a save room. Check the arrow and red save room in the picture, discovery count, movement, pause and map screens, and turning it off again. The first save owns no area map.",
+  "settings": {"minimap": false, "widescreen": true, "launcher_language": "en"},
+  "steps": [
+    {"press": "0f:wait:20f", "shot": "off", "expect": ["minimap_cells == 0", "not plus_source"]},
+    {"press": "0f:l3+r3:5f,10f:wait:20f", "expect": ["settings_menu", "minimap_cells == 0"]},
+    {"click": "tab.Display", "press": "0f:wait:10f", "shot": "display",
+     "expect": ["'minimap' in menu_controls", "not saved.minimap", "menu_text_overflow == 0"]},
+    {"click": "minimap", "press": "0f:wait:10f", "expect": ["saved.minimap", "minimap_cells == 0"]},
+    {"click": "Close", "press": "0f:wait:30f", "shot": "on",
+     "find": {
+       "player": {"box": [0.76, 0.08, 0.96, 0.13], "min": [232, 207, 28], "max": [255, 248, 86]},
+       "save": {"box": [0.74, 0.04, 0.98, 0.18], "min": [165, 19, 24], "max": [225, 70, 78]}
+     },
+     "expect": ["not settings_menu", "minimap_cells == 4", "screen.find.player.n > 9", "screen.find.save.n > 4",
+                "abs(screen.find.player.cx - (0.9125 if settings.widescreen else 0.7875)) < 0.01",
+                "abs(screen.find.player.cx - screen.find.save.cx) < 0.01"]},
+    {"press": "0f:lsu:20f,22f:wait:8f", "shot": "turn",
+     "expect": ["minimap_cells == 4", "abs(player.pos[2] - prev.player.pos[2]) + abs(player.pos[0] - prev.player.pos[0]) > 50"]},
+    {"press": "0:back,1800:wait", "shot": "full-map",
+     "expect": ["camera.special", "minimap_cells == 0"]},
+    {"press": "0:back,1800:wait", "shot": "back",
+     "expect": ["not camera.special", "minimap_cells == 4"]},
+    {"press": "0:start,1600:wait", "shot": "pause", "expect": ["menu", "minimap_cells == 0"]},
+    {"press": "0:b,1600:wait", "expect": ["not menu", "minimap_cells == 4"]},
+    {"press": "0f:l3+r3:5f,10f:wait:20f", "expect": ["settings_menu", "minimap_cells == 0"]},
+    {"click": "minimap", "press": "0f:wait:10f", "expect": ["not saved.minimap"]},
+    {"click": "Close", "press": "0f:wait:20f", "shot": "hidden",
+     "expect": ["not settings_menu", "minimap_cells == 0", "room == 27"]}
+  ]
+}

@@ -201,6 +201,16 @@
       ]
     },
     {
+      "id": "minimap",
+      "label": "Minimap",
+      "group": "View",
+      "defaults": { "minimap": "false" },
+      "choices": [
+        { "label": "Off", "set": { "minimap": "false" } },
+        { "label": "On", "set": { "minimap": "true" } }
+      ]
+    },
+    {
       "id": "button_layout",
       "label": "Button layout",
       "group": "Controls",

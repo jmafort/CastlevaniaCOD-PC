@@ -260,6 +260,7 @@ AREAS_BY_SCENARIO = {
     "devil-chart": ("devils",), "devil-chart-defeat": ("devils",),
     "invincible-vase": ("devils", "combat"), "steal-words": ("devils", "hud", "text-pc"),
     "devil-skills": ("devils", "combat", "input-pad"),
+    "minimap": ("map", "hud", "settings-menu", "settings-file"),
     "hud-panel": ("hud", "devils"), "evo-crystals": ("devils",), "evo-crystals-usa": ("devils",),
     "skeleton-exp": ("devils", "combat"),
     "hud-levelup": ("hud", "combat"), "levelup-text": ("hud", "text-pc", "widescreen"),
@@ -350,7 +351,11 @@ AREAS_BY_SCENARIO = {
     "player-motors": ("input-pad",), "observed-switches": ("runner",),
 }
 # rows that are no scenario: the runner's own checks, the packages' tests (and "gpu", the cards' listing failed)
+PLUS_RUNS = ("plus-hector", "plus-crazy", "plus-trevor", "plus-hector-eu", "plus-crazy-eu", "plus-trevor-eu",
+             "plus-credits", "plus-full-eu")
+PLUS_AREAS = ("saves", "names-codes", "devils", "input-pad")
 AREAS_BY_ROW = {
+    **{name: PLUS_AREAS for name in PLUS_RUNS},
     "chart-specials": ("devils",), "chart-specials-eu": ("devils",),
     "title-loads": ("boot", "input-pad", "saves"), "title-endurance": ("boot", "input-pad"),
     "runner": ("runner",), "install-usa": ("install-update", "discs"), "install-eu": ("install-update", "discs"),
@@ -379,6 +384,9 @@ PATH_AREAS = {
     "src/common/shader_warmup.cpp": ("boot", "shader-cache"),
     "src/common/keyboard.cpp": ("input-pad", "input-keys-mouse", "speed", "settings-menu", "runner"),
     "src/common/menu.cpp": ("settings-menu", "settings-file"), "src/common/movies.cpp": ("movies", "subtitles"),
+    "src/common/minimap.cpp": ("map", "hud"), "src/common/minimap_model.h": ("map", "hud"),
+    "src/common/new_game_plus.h": PLUS_AREAS,
+    "src/game/new_game_plus.cpp": PLUS_AREAS, "src/game_eu/new_game_plus.cpp": PLUS_AREAS,
     "src/common/native_quit.h": ("boot", "input-pad", "settings-menu", "language", "saves"),
     "src/launcher/gamepad_win.cpp": ("launcher", "input-pad"),
     "src/common/pc_text.cpp": ("text-pc", "translation"), "src/common/setup.cpp": ("boot", "install-update"),
@@ -404,6 +412,7 @@ PATH_AREAS = {
     "tools/release/": ("install-update",), "tools/linux/": ("install-update", "render-aa-upscale"),
     "tools/xbe_icon.cpp": ("boot", "launcher"), "tools/extract_iso.ps1": ("discs", "install-update"),
     "tools/cvtest/cvtest.py": ("runner",), "tools/cvtest/suite.py": ("runner",), "tools/cvtest/judge.py": ("runner",),
+    "tools/cvtest/new_game_plus.py": PLUS_AREAS, "tools/cvtest/feature_rules.cpp": PLUS_AREAS + ("map",),
     "tools/cvtest/title_loads.py": ("boot", "input-pad", "saves"),
     "tools/cvtest/devil_chart_cases.py": ("devils",),
     "tools/cvtest/return_memory.py": ("boot", "input-pad", "saves"),
@@ -440,6 +449,7 @@ RELEASE_ROWS = (
     "wide-1610", "wide-ultra", "lockon",  # SESSIONS wide, without the Executioner's widescreen
     "save-usa", "load-save-eu", "slot-layout", "translation", "lockon-ptbr", "lockon-eu-es", "pause-bars", "status-names-es",
     "camera-framing", "lock-tilt", "lockon-new", "subtitles", "dullahan-eu",
+    "minimap", "minimap-eu", "plus-hector", "plus-crazy-eu", "plus-trevor",
     "invincible-vase", "devil-skills-eu",  # #49: feedback bandwidth and the cursor after a passive ability
     "title-combo",  # 1.15: Back + Start back to the title in the same game, then Continue and Load (the core case)
     "quit-pad",  # issue 39: the menu's Quit game by controller, the game ended by itself with code 0 (about a minute)
@@ -851,6 +861,13 @@ def tests():
         scenario("big-bang", *eu, test="big-bang-eu", needs=["eu", "save:user19eu"]),
         scenario("invincible-vase", needs=["save:user19eu", "vendor"], env=folder_env("vendor", "CV_VENDOR_DIR")),
         scenario("devil-skills", needs=["save:user19eu"]),
+        scenario("minimap", needs=["save:first-save"]),
+        scenario("minimap", *eu, "--set", "game_language=1", "--set", "widescreen=false",
+                 test="minimap-eu", needs=["save:first-save", "eu"]),
+        *({"name": run, "cmd": [str(HERE / "new_game_plus.py"), run, str(dev_build())],
+           "needs": ([] if "trevor" in run else ["save:user1118" if run == "plus-credits" else "save:user19eu"]) +
+                    (["eu"] if run.endswith("-eu") else [])}
+          for run in PLUS_RUNS),
         scenario("devil-skills", *eu, test="devil-skills-eu", needs=["eu", "save:user19eu"]),
         # and on the European release: the devil's record found by its ID there (telemetry evo.devils, live devil=)
         *(scenario(name, *eu, test=name + "-eu", needs=["eu", "save:user19eu", "vendor"],

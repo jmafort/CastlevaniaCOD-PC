@@ -48,6 +48,7 @@
 
 #include "app/app.h"
 #include "audio/audio.h"
+#include "common/new_game_plus.h"
 #include "common/release.h"
 #include "core/input.h"
 #include "core/log.h"
@@ -130,13 +131,17 @@ private:
     std::string s_;
 };
 
-void Player(Json& j) {
-    uint32_t h = 0;
+bool IsPlayerActive(uint32_t& h) {
     int16_t index = -1, state = 0;
     uint8_t flags = 0;
-    bool active = Read(cv::kPlayer, h) && h && Read(h + 0x144, index) && index >= 0 && index < 128 &&
-                  Read(h + 0x146 + uint32_t(index) * 2, state) && state == 2 && Read(h + 0xEE, flags) &&
-                  (flags & 0x18) == 0x18;
+    return Read(cv::kPlayer, h) && h && Read(h + 0x144, index) && index >= 0 && index < 128 &&
+           Read(h + 0x146 + uint32_t(index) * 2, state) && state == 2 && Read(h + 0xEE, flags) &&
+           (flags & 0x18) == 0x18;
+}
+
+void Player(Json& j) {
+    uint32_t h = 0;
+    bool active = IsPlayerActive(h);
     j.Open("player");
     j.Bool("active", active);
     uint32_t record = 0;
@@ -232,6 +237,8 @@ std::atomic<uint32_t> g_observer_locks{0}, g_movie_samples{0};
 bool MenuOpen();         // menu.cpp
 float MenuScroll();      // menu.cpp
 unsigned MenuTextOverflow();  // menu.cpp
+
+namespace minimap { unsigned VisibleCells(); }
 
 // for the bot (bot.cpp), each frame: Hector's position and facing, the camera's heading (the direction stick up
 // walks), the scene word and the pause menu
@@ -468,6 +475,14 @@ bool SlotListUp(bool was_up) {
     return Read(ui_state::kKind, kind) && (kind == 4 || (was_up && kind == 5));
 }
 
+// Both the minimap and the roster notice belong on the gameplay HUD.
+// A fixed room camera or lock-on can still leave the player in control.
+bool GameplayHudVisible() {
+    uint32_t h = 0;
+    return mem::Base() && !(SceneWord() & 0x28000) && !PauseMenuUp() && !CameraSpecial() &&
+           !ModalUp() && !SlotListUp(true) && IsPlayerActive(h);
+}
+
 static std::string UiJson() {
     using namespace ui_state;
     uint32_t kind = 0, box = 0, yes_no = 0, msg = 0, cursor = 0, live = 0;
@@ -534,6 +549,15 @@ std::string GameStateJson() {
         if (const char* name = AreaName(map)) j.Str("area", name);
     }
     Player(j);
+    j.Int("minimap_cells", minimap::VisibleCells());
+    auto plus = ngplus::Current();
+    j.Int("plus_source", plus.source);
+    j.Int("plus_target", plus.target);
+    uint32_t cursor = 0;
+    j.Int("save_cursor", SlotListUp(false) && Read(cv::kSavePage + 16, cursor) && cursor < ngplus::kSlots
+                           ? cursor + 1 : 0);
+    uint32_t cycle = 0;
+    if (Read(cv::kGameInfo + 4, cycle)) j.Int("cycle", cycle);
     // the enemy locked on, its actor as in "enemies"; 0 none. Hector's record has his lock-on at +0x90 (the game's
     // getters at sub_00333AE0 on) and its target at +0x24 there (sub_0032D320), found here: it took a knight of room
     // 5.12 at Lock-On ON/OFF, the other at Change Lock-On, 0 at Lock-On ON/OFF again

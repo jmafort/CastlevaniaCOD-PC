@@ -110,6 +110,8 @@ On top of Pazzi7054's port:
   at its title screen, as a console's reset does. Off by default.
 - **Play time by the clock** - the pause menu's Time counts the real time played at any speed and frame rate (the
   game counted frames), up to 999:59:59 rather than 99:59:59, with its hours shown whole.
+- **[New Game+](#new-game)** carries a completed Hector, Crazy or Trevor save into an empty slot in the same mode.
+- **Minimap** shows the current floor and the direction you face in the upper right. Turn it on under Display.
 - **Crazy mode and Trevor from the start** - the name codes `@CRAZY` and `@TREVOR` work without beating the game first.
 - **Keyboard keys of your choice** - every key the keyboard plays with can be changed on the launcher's Controls page,
   two keys for each action. See [Keyboard](#keyboard).
@@ -475,6 +477,10 @@ and the buttons held as it closes do not reach the game. By Calm-Consideration41
   and Auto goes up to 32:9. The game shows more of the world at the sides without stretching it. Choose **Off**
   for the original 4:3 picture. For movies, **Fit** keeps the full picture and **Fill** crops the top and bottom
   on ultrawide displays.
+- **Minimap** is off by default. Enable it in **Display** in the launcher or the F10 menu (`minimap = true`).
+  The yellow arrow points the way you face. Blue rooms are explored, red rooms are save points and green rooms
+  are warp points. An area map shows additional rooms in gray. The map follows you on the current floor and
+  hides during cutscenes, dialogue, loading and menus. It works in 4:3 and widescreen.
 - **HUD at the Screen Edges** - In widescreen the health bar, its numbers, the icon at the bottom left and the
   message box at the bottom right sit in the screen's corners, as they do on a 4:3 screen, instead of at the corners
   of the 4:3 middle (on by default; `hud_edges = false` keeps them in the middle). Menus, the map and story scenes
@@ -759,6 +765,24 @@ in-between images and uses some GPU time. The game still needs to finish each up
   Trevor Belmont, with his whip and sub-weapons. The game takes these names only once it has been beaten; here they
   work from the start. The `@` is on the last row of the name screen's letters. A beaten game is still not recorded
   in your save.
+
+### New Game+
+
+Keep a save made after the ending and leave another slot empty.
+
+1. Choose **New Game** and enter a name. The completed save determines the character and difficulty.
+2. Highlight the completed save. Press **Y** (Triangle on the PS2 layout, **I** on the default keyboard).
+3. Choose an empty slot with the D-pad. Press **A** to start or **B** to cancel. The original slot stays intact.
+   Use **Continue** to load the new slot next time.
+
+Hector keeps his level, EXP, equipment, inventory, gold, Devil Shards and all Innocent Devils, including those
+with Julia. His party and the selected Devil carry over. When all seven pockets are full, a new story Devil
+takes the last pocket and Julia keeps its previous occupant. If the entire roster is full, make room at
+Julia's shop and revisit the room to collect the new Devil. Crazy mode stays Crazy. Trevor keeps his whips,
+selected subweapon, HP, hearts and stat upgrades.
+
+The story, key items, exploration, clock and movement abilities start fresh for that mode. A new cycle qualifies
+for New Game+ again once you finish it and save after the ending.
 
 ### Controller
 Supports Xbox, PlayStation and Switch controllers, with hot plugging and rumble.

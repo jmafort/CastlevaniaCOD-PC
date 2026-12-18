@@ -93,6 +93,10 @@ inline constexpr uint32_t kPlayer = CV_PICK(0xB41394, 0xB48CF4);
 inline constexpr uint32_t kRecords = CV_PICK(0xB4129C, 0xB48BFC);
 inline constexpr uint32_t kAttributes = CV_PICK(0xB2CCC0, 0xB34620);
 inline constexpr uint32_t kGold = CV_PICK(0xB35204, 0xB3CB64);
+// The live inventory, roster and progress arrays serialized by the game.
+inline constexpr uint32_t kInventory = CV_PICK(0xB2A350, 0xB31CB0);
+inline constexpr uint32_t kProgress = CV_PICK(0xB1B900, 0xB23258);
+inline constexpr uint32_t kSavePage = CV_PICK(0xBC5324, 0xBCCC84);
 // the camera: its view, the descriptor whose callback tells a title or map screen, and those callbacks
 inline constexpr uint32_t kCameraView = CV_PICK(0xC36B74, 0xC3E4E4);
 inline constexpr uint32_t kCameraDescriptor = CV_PICK(0xC36B70, 0xC3E4E0);

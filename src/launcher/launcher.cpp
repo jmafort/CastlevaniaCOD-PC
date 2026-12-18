@@ -4681,6 +4681,7 @@ struct Settings {
     uint32_t draw_distance = 100;       // percent of the game's far plane (game/view.cpp)
     uint32_t fog_distance = 100;        // percent of the game's fog distance, 0 none (game/view.cpp)
     bool hud_edges = true;              // widescreen: the HUD at the screen's corners (widescreen.cpp)
+    bool minimap = false;
     bool menu_spread = true;            // widescreen: the pause menu's columns toward the sides (widescreen.cpp)
     bool hd_movies = true;              // a movie pack's HD movies (movies.cpp)
     uint32_t movie_view = 1;            // 0 the game's 4:3 frame, 1 fit, 2 fill (movies.cpp)
@@ -4779,6 +4780,7 @@ struct Settings {
         draw_distance = rest["draw_distance"].value_or(draw_distance);
         fog_distance = rest["fog_distance"].value_or(fog_distance);
         hud_edges = rest["hud_edges"].value_or(hud_edges);
+        minimap = rest["minimap"].value_or(minimap);
         menu_spread = rest["menu_spread"].value_or(menu_spread);
         hd_movies = rest["hd_movies"].value_or(hd_movies);
         movie_view = std::min(rest["movie_view"].value_or(movie_view), 2u);
@@ -4870,6 +4872,7 @@ struct Settings {
         rest.insert_or_assign("draw_distance", int64_t(draw_distance));
         rest.insert_or_assign("fog_distance", int64_t(fog_distance));
         rest.insert_or_assign("hud_edges", hud_edges);
+        rest.insert_or_assign("minimap", minimap);
         rest.insert_or_assign("menu_spread", menu_spread);
         rest.insert_or_assign("hd_movies", hd_movies);
         rest.insert_or_assign("movie_view", int64_t(movie_view));
@@ -6316,7 +6319,8 @@ private:
                std::to_string(s.camera_framing) + "," + std::to_string(s.lock_tilt) + "," +
                std::to_string(s.new_camera) + "|" + std::to_string(s.sprint) + std::to_string(s.sprint_stays) +
                std::to_string(s.speed_up) + std::to_string(s.title_combo) + "|" +
-               std::to_string(s.hud_edges) + "|" + std::to_string(s.fov) + "|" + std::to_string(s.draw_distance) + "|" +
+               std::to_string(s.hud_edges) + "|" + std::to_string(s.minimap) + "|" +
+               std::to_string(s.fov) + "|" + std::to_string(s.draw_distance) + "|" +
                std::to_string(s.fog_distance) + "|" + s.release + "|" +
                std::to_string(s.hdr) + std::to_string(s.hdr_peak_nits) + "|" + std::to_string(s.hdr_scene_nits) + "|" +
                std::to_string(s.frame_generation) + "|" + std::to_string(s.menu_spread) + std::to_string(s.antialiasing) +
@@ -6961,6 +6965,10 @@ private:
         ToggleRight("menuspread", settings_.menu_spread);
         EndOff();
         if (narrow) ControlNote(kAmber, T("Needs widescreen on."));
+        EndSetting();
+        BeginSetting(T("Minimap"), T("Show the current floor in the upper right during play. Area maps reveal "
+                                     "additional rooms in gray."));
+        ToggleRight("minimap", settings_.minimap);
         EndSetting();
         EndCard();
 

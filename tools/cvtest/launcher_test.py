@@ -515,8 +515,19 @@ def main():
     if not top or not first:
         errors.append("the pages said nothing of their controls")
     else:
-        Path(str(la.state) + ".scroll").write_text("end", encoding="utf-8")
-        moved = wait(lambda: (la.read().get("controls", {}).get(top) or own[top])[1] < own[top][1] - 40, 5)
+        # The first frame can publish controls before the cards have their final heights.
+        # Keep requesting the end until the top control actually moves, as for click_until.
+        request = Path(str(la.state) + ".scroll")
+
+        def scrolled():
+            if (la.read().get("controls", {}).get(top) or own[top])[1] < own[top][1] - 40:
+                return True
+            if not request.exists():
+                request.write_text("end", encoding="utf-8")
+            return False
+
+        moved = wait(scrolled, 5)
+        request.unlink(missing_ok=True)
         la.shot("graphics-scrolled")
         if not LINUX:
             # Direct navigation can name an inactive control. It must keep the saved choice with tracing off.
@@ -605,7 +616,8 @@ def main():
     errors = []
     checks = [("display", "mode.1", "display_mode", "borderless"), ("display", "mode.2", "display_mode", "windowed"),
               ("graphics", "scale.0", "render_percent", 50), ("graphics", "aniso.3", "anisotropic_filtering", 8),
-              ("display", "wide.0", "widescreen", False), ("display", "wide.2", "widescreen_aspect", 1610),
+              ("display", "wide.0", "widescreen", False), ("display", "minimap", "minimap", True),
+              ("display", "wide.2", "widescreen_aspect", 1610),
               ("display", "wide.3", "widescreen_aspect", 219), ("display", "wide.4", "widescreen_aspect", 329),
               ("display", "wide.5", "widescreen_aspect", 1),
               ("game", "fps", "fps_counter", True), ("game", "evo.3", "evo_crystals", 8),
@@ -628,7 +640,7 @@ def main():
         errors.append("Reset to defaults did not put render_percent back")
     s = settings(pkg)
     for key, value in (("display_mode", "borderless"), ("widescreen", True), ("widescreen_aspect", 169),
-                       ("render_percent", 100), ("dlss_ray_reconstruction", True), ("dlss_performance_preset_k", True),
+                       ("minimap", False), ("render_percent", 100), ("dlss_ray_reconstruction", True), ("dlss_performance_preset_k", True),
                        ("anisotropic_filtering", 0), ("fps_counter", False), ("evo_crystals", 1), ("button_layout", 0),
                        ("sprint_stays", False), ("devil_chart_progress", False), ("skeleton_no_exp", False),
                        ("launcher_language", "en"), ("release", EU)):

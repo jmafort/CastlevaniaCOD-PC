@@ -41,6 +41,7 @@ extern bool g_invert_camera_y;                // menu.cpp, read by keyboard.cpp
 extern uint32_t g_fov;                        // menu.cpp, read by game/view.cpp: percent of the game's
 extern uint32_t g_draw_distance;              // menu.cpp, read by game/view.cpp
 extern uint32_t g_fog_distance;               // menu.cpp, read by game/view.cpp
+extern bool g_minimap;                        // menu.cpp
 extern bool g_hud_edges;                      // menu.cpp, read by widescreen.cpp
 extern bool g_menu_spread;                    // widescreen.cpp
 extern uint32_t g_sprint;                     // keyboard.cpp, read by game/hooks.cpp
@@ -161,6 +162,7 @@ const app::GameInfo app::kGame = {
                 {"draw_distance", nullptr, &g_draw_distance},
                 {"fog_distance", nullptr, &g_fog_distance},
                 {"hud_edges", &g_hud_edges, nullptr},
+                {"minimap", &g_minimap, nullptr},
                 {"menu_spread", &g_menu_spread, nullptr},
                 {"sprint", nullptr, &g_sprint},
                 {"sprint_stays", &g_sprint_stays, nullptr},

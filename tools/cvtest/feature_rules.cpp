@@ -1,0 +1,222 @@
+// Standalone C++20 tests. No disc, guest code or save files needed.
+// clang++ -std=c++20 -Isrc tools/cvtest/feature_rules.cpp -o feature_rules
+#include <array>
+#include <cassert>
+#include <cstdio>
+#include <limits>
+#include <vector>
+
+#include "common/minimap_model.h"
+#include "common/new_game_plus.h"
+
+namespace {
+
+void SaveRules() {
+    using namespace ngplus;
+    std::vector<uint8_t> data(kSlots * kSlotSize);
+    auto* slot = data.data();
+    for (unsigned mask = 0; mask < 1 << kSlots; ++mask) {
+        for (int i = 0; i < int(kSlots); ++i) Put(slot, i * kSlotSize, (mask >> i) & 1);
+        for (int from = 0; from < int(kSlots); ++from) {
+            for (int step : {-1, 1}) {
+                int dest = Empty(slot, from, step);
+                assert(dest >= -1 && dest < int(kSlots));
+                if (mask == (1 << kSlots) - 1) assert(dest == -1);
+                else {
+                    assert(dest >= 0 && !(mask & (1 << dest)));
+                    int i = from;
+                    do {
+                        i = (i + step + int(kSlots)) % int(kSlots);
+                        assert(i == dest || (mask & (1 << i)));
+                    } while (i != dest);
+                }
+            }
+        }
+    }
+    auto* old = slot + kInventory;
+    Put(old, kCount, 1);
+    assert(!Eligible(slot));
+    Put(slot, kFlags, 0x2000);
+    assert(Eligible(slot));
+    Put(slot, 0, 0);
+    assert(!Eligible(slot));
+    Put(slot, 0, 1);
+    Put(slot, kInfo, 3);
+    assert(!Eligible(slot));
+    Put(slot, kInfo, 2);
+    assert(!Eligible(slot));
+    Put(old, kPlayer, 1);
+    assert(Eligible(slot));
+    Put(old, kCapacity, 1);
+    assert(!Eligible(slot));
+    Put(slot, kInfo, 1);
+    Put(old, kPlayer, 0);
+    Put(old, kCount, kActors + 1);
+    assert(!Eligible(slot));
+    Put(old, kCount, kActors);
+    for (unsigned i = 1; i < kActors; ++i) {
+        Put(old, kPlayer + i * kActorSize, 2);
+        Put(old, kPlayer + i * kActorSize + 4, kActors - i);
+    }
+    Put(old, kCapacity, kPockets + 1);
+    assert(!Eligible(slot));
+    Put(old, kCapacity, kPockets);
+    Put(old, kParty + 24, 59);
+    Put(old, kSummon, 59);
+    assert(Eligible(slot));
+    Put(old, kParty, 59);
+    assert(!Eligible(slot));
+    Put(old, kParty, 0);
+    Put(old, kSummon, 58);
+    assert(!Eligible(slot));
+    Put(old, kSummon, 59);
+    for (uint32_t invalid : {0u, 4u, 60u, 65u, ~0u}) {
+        Put(old, kPlayer + kActorSize + 4, invalid);
+        assert(!Eligible(slot));
+    }
+    Put(old, kPlayer + kActorSize + 4, 59);
+    assert(Eligible(slot));
+
+    Put(slot, kInfo + 4, 1);
+    Put(slot, kInfo + 8, 987);
+    Put(slot, kChart + 4, 57);
+    Put(slot, kChart + 8, 11);
+    Put(old, 0x430, 0x10000 + 271);
+    Put(old, 0x434, 0x10000 + 276);
+    Put(old, 0x438, 0x10000 + 277);
+    Put(old, 0x484, 0x10000 + 322);
+    Put(old, 0x504, 700);
+    Put(old, kPlayer + 2 * 4, 42);
+    Put(old, kPlayer + 41 * 4, 18);
+    for (unsigned a : {66, 71, 73}) Put(old, kPlayer + a * 4, 1);
+    Put(old, kGold, 900);
+    const auto before = data;
+    std::array<uint8_t, 0x20> info{};
+    std::array<uint8_t, kFlags - kChart> chart{};
+    std::array<uint8_t, 0xAF20> inv{};
+    assert(!FullRoster(info.data(), old));
+    Put(info.data(), 4, 1);
+    assert(FullRoster(info.data(), old));
+    Put(old, kCount, kActors - 1);
+    assert(!FullRoster(info.data(), old));
+    Put(old, kCount, kActors);
+    Put(info.data(), 0, 1);
+    Put(info.data(), 0x10, 'B');
+    Put(inv.data(), 0x430, 0x10000 + 269);
+    Inherit(slot, info.data(), inv.data(), chart.data());
+    assert(data == before);
+    assert(Get(info.data()) == 1 && Get(info.data(), 4) == 2 && !Get(info.data(), 8) && info[16] == 'B');
+    assert(Get(inv.data(), kGold) == 900 && Get(inv.data(), kCount) == kActors);
+    assert(Get(inv.data(), kPlayer + 2 * 4) == 42 && Get(inv.data(), kPlayer + 41 * 4) == 18);
+    assert(Get(inv.data(), 0x430) == 0x10000 + 269 && Get(inv.data(), 0x438) == 0x10000 + 277);
+    assert(!Get(inv.data(), kPlayer + 66 * 4) && Get(inv.data(), kPlayer + 71 * 4));
+    assert(!Get(inv.data(), 0x484) && Get(inv.data(), 0x504) == 700);
+    assert(!Get(chart.data(), 4) && Get(chart.data(), 8) == 11);
+    assert(!std::memcmp(inv.data() + kPlayer + kActorSize, old + kPlayer + kActorSize,
+                        kCount + 4 - kPlayer - kActorSize));
+
+    Put(old, kPlayer + 87 * 4, 366);
+    Put(info.data(), 0, 2);
+    inv.fill(0);
+    chart.fill(0);
+    Put(inv.data(), kPlayer, 1);
+    Put(inv.data(), kCount, 1);
+    Inherit(slot, info.data(), inv.data(), chart.data());
+    assert(Get(inv.data(), kPlayer) == 1 && Get(inv.data(), kCount) == 1 && !Get(inv.data(), kSummon));
+    assert(Get(inv.data(), kPlayer + 2 * 4) == 42 && !Get(inv.data(), 0x504) && !Get(chart.data(), 8));
+    assert(Get(inv.data(), kPlayer + 87 * 4) == 366);
+    Put(old, kPlayer + 87 * 4, 369);
+    Put(inv.data(), kPlayer + 87 * 4, 0);
+    Inherit(slot, info.data(), inv.data(), chart.data());
+    assert(!Get(inv.data(), kPlayer + 87 * 4));
+}
+
+
+void MapRules() {
+    using namespace minimap;
+    auto wide = Picture(3440, 1440, 3440.f / 1440.f);
+    assert(wide.right == 3440 && wide.height == 1440 && wide.top == 0);
+    auto classic = Picture(960, 540, 4.f / 3.f);
+    assert(classic.right == 840 && classic.height == 540 && classic.top == 0);
+    auto bars = Picture(1280, 1024, 16.f / 9.f);
+    assert(bars.right == 1280 && bars.height == 720 && bars.top == 152);
+    auto odd = Picture(1001, 481, 16.f / 9.f);
+    assert(odd.right == 927 && odd.height == 481 && odd.top == 0);
+    assert(Picture(0, 720, 16.f / 9.f).height == 0);
+    constexpr Point directions[] = {{2, 3}, {3, -2}, {-2, -3}, {-3, 2}};
+    for (int16_t k = 0; k < 4; ++k) {
+        Placement p{1, -1, k};
+        auto v = p.Rotate({2, 3});
+        assert(v.x == directions[k].x && v.z == directions[k].z);
+        auto a = p.Place({0, 0}), b = p.Place({2, 3});
+        assert(b.x - a.x == v.x && b.z - a.z == v.z);
+    }
+
+    // An in-memory DAR with one model. A single triangle belongs to a child
+    // node. Its visibility must also depend on the parent.
+    constexpr size_t mesh = 0xA0, vertices = mesh + 0x44 + 48, indices = vertices + 3 * 36;
+    constexpr size_t size = indices + 6;
+    std::array<uint8_t, 48 + size> dar{};
+    auto* m = dar.data() + 48;
+    auto write = [](uint8_t* bytes, size_t at, auto v) { std::memcpy(bytes + at, &v, sizeof(v)); };
+    write(dar.data(), 0, 0x82734927u);
+    write(dar.data(), 16, 1u);
+    write(dar.data(), 32, 17u);
+    write(dar.data(), 40, 16u);
+    write(dar.data(), 44, uint32_t(size));
+    assert(Model(dar, 57).empty());
+    for (size_t n = 0; n < dar.size(); ++n) assert(Model(Bytes(dar).first(n), 17).empty());
+    write(m, 0, 0xFFFF0003u);
+    write(m, 8, 0x48u);
+    write(m, 0x2C, uint32_t(size));
+    write(m, 0x34, 0x88u);
+    write(m, 0x88, 0x8Cu);
+    write(m, 0x8C, int16_t(-1));
+    write(m, 0x40, 2u);
+    write(m, 0x20, 1u);
+    write(m, 0x24, uint32_t(mesh));
+    write(m, 0x48, 1.f);
+    write(m, 0x48 + 40, 1.f);
+    write(m, mesh, uint32_t(size - mesh));
+    write(m, mesh + 0x43, uint8_t(1));
+    write(m, mesh + 8, 0x44u);
+    write(m, mesh + 0x44 + 12, 3u);
+    write(m, mesh + 0x44 + 28, 3u);
+    write(m, mesh + 0x44 + 44, 48u);
+    write(m, vertices + 36, 1.f);
+    write(m, vertices + 72 + 8, 1.f);
+    write(m, indices + 2, uint16_t(1));
+    write(m, indices + 4, uint16_t(2));
+    auto emit = [](uint64_t mask, const Point* p, std::span<const uint16_t> strip) {
+        return mask == 3 && strip.size() == 3 && p[strip[1]].x == 1 && p[strip[2]].z == 1;
+    };
+    auto b = Model(dar, 17);
+    assert(Decode(b, {}, emit));
+    for (size_t n = 0; n < size; ++n) assert(!Decode(b.first(n), {}, emit));
+    const auto good = dar;
+    for (auto at : {8u, 0x20u, 0x24u, 0x34u, 0x40u, 0x88u, unsigned(mesh), unsigned(mesh + 8),
+                    unsigned(mesh + 0x44 + 12), unsigned(mesh + 0x44 + 28), unsigned(mesh + 0x44 + 44)}) {
+        write(m, at, ~0u);
+        assert(!Decode(b, {}, emit));
+        dar = good;
+    }
+    write(m, 0x8C, int16_t(1));  // parent cycle
+    assert(!Decode(b, {}, emit));
+    dar = good;
+    write(m, indices, uint16_t(3));
+    assert(!Decode(b, {}, emit));
+    dar = good;
+    write(m, vertices, std::numeric_limits<float>::quiet_NaN());
+    assert(!Decode(b, {}, emit));
+    dar = good;
+    write(dar.data(), 40, 0xFFFFFFF0u);
+    assert(Model(dar, 17).empty());
+}
+
+}  // namespace
+
+int main() {
+    SaveRules();
+    MapRules();
+    std::puts("New Game+ and minimap rules passed");
+}

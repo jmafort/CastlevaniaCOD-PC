@@ -614,6 +614,8 @@ bool QualifiedPausePage(const uint8_t* base) {
 // selection (New Game). No fake unlock or fifth index ever reaches Sound Select or the demo.
 static std::atomic<bool> s_title_quit{false};
 
+namespace ngplus { void Press(X86Context& ctx, uint8_t* base); }
+
 // Ask the pause owner to do its usual close and release its tasks first.
 #define CV_PAD_PRESSED CV_PICK(000423F0, 00042600)
 X86_EXTERN_FUNC(CV_ORIGINAL(CV_PAD_PRESSED));
@@ -621,6 +623,7 @@ X86_FUNC(CV_HOOK(CV_PAD_PRESSED)) {
     uint32_t caller;
     std::memcpy(&caller, base + ctx.esp, 4);
     CV_ORIGINAL(CV_PAD_PRESSED)(ctx, base);
+    if (caller == CV_PICK(0x340F3B, 0x342ACB)) ngplus::Press(ctx, base);
     if (caller == CV_PICK(0x3240C9, 0x325B79)) {
         if (s_title_quit && (ctx.eax & 0x110)) native_quit::Ask(true);  // A or Start
         if (native_quit::Active()) {
