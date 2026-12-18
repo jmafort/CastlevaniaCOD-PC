@@ -11,6 +11,7 @@
 #include <imgui.h>
 
 #include "app/app.h"
+#include "common/picture.h"
 #include "common/release.h"
 #include "core/log.h"
 #include "kernel/kernel.h"
@@ -186,7 +187,7 @@ std::atomic<unsigned> g_cells{0};
 ImVec2 DrawArea(const std::vector<Room>& rooms, int area, int floor, Point center, Point direction,
                unsigned& visible) {
     const ImVec2 display = ImGui::GetIO().DisplaySize;
-    Frame frame = Picture(display.x, display.y, app::Widescreen() ? app::WideAspect() : 4.f / 3.f);
+    auto frame = cv::Picture(display.x, display.y, app::Widescreen() ? app::WideAspect() : 4.f / 3.f);
     float u = frame.height / 1080.f;
     if (!(u > 0)) return {};
     float margin = std::round(27 * u), scale = 0.10f * u;

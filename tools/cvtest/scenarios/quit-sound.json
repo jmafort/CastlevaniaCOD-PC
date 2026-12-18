@@ -1,11 +1,15 @@
 {
   "name": "quit-sound",
   "note": "An isolated USA test game only. Simulate the unlocked Sound Select bit (flag 0x30008005, group 3 word 2 bit 5) in guest RAM on the title. Never load or write a player save. The fourth row is still Sound Select, with Quit below it.",
-  "settings": {"width": 1280, "height": 720},
+  "settings": {"width": 1280, "height": 720, "widescreen": true, "widescreen_aspect": 219},
   "steps": [
     {"until": "ui.screen == 'title' and ui.title.live == 1 and frame >= 640", "poll": "10f:wait", "timeout": 120},
-    {"press": "0f:poke=B233D8/32,10f:wait:30f", "shot": "unlocked"},
-    {"press": "0f:up:4f,22f:wait:8f", "shot": "quit", "expect": ["'native.focus' in menu_texts"]},
+    {"press": "0f:poke=B233D8/32,10f:wait:30f", "shot": "unlocked",
+     "note": "The 21:9 picture has 90-pixel bars above and below. Both the fifth label and its highlight belong at y=565.",
+     "find": {"label": {"box": [0.42,0.765,0.58,0.809], "min": [174,174,174]}},
+     "expect": ["screen.find.label and screen.find.label.n > 50 and abs(screen.find.label.cy - 0.785) < 0.01"]},
+    {"press": "0f:up:4f,22f:wait:8f", "shot": "quit", "tint": {"quit": [0.4,0.768,0.6,0.802]},
+     "expect": ["'native.focus' in menu_texts", "screen.tint.quit < -10"]},
     {"press": "0f:up:4f,22f:wait:8f", "shot": "sound", "expect": ["ui.title.cursor == 3", "'native.focus' not in menu_texts"]},
     {"press": "0f:down:4f,22f:wait:8f", "expect": ["'native.focus' in menu_texts"]},
     {"press": "0f:a:4f,20f:wait:8f", "shot": "asked", "expect": ["'native.focus.no' in menu_texts"]},

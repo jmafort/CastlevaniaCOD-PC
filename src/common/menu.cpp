@@ -22,6 +22,7 @@
 #include <vector>
 
 #include <imgui.h>
+#include <imgui_internal.h>
 #ifndef _WIN32
 #include <SDL3/SDL_events.h>
 #include <SDL3/SDL_video.h>
@@ -32,6 +33,7 @@
 #include "common/marks.h"
 #include "common/native_quit.h"
 #include "common/new_game_plus.h"
+#include "common/picture.h"
 #include "common/release.h"
 #include "xdk/d3d8.h"
 #include "common/translation_packs.h"
@@ -1474,7 +1476,7 @@ int GameLanguage() {
 }
 
 void NativeText(ImFont* font, float fs, const char* str, float x, float y, float limit, ImU32 color,
-                const char* mark) {
+                const char* mark, ImU32 bottom = 0) {
     ImDrawList* dl = ImGui::GetForegroundDrawList();
     ImVec2 dim = font->CalcTextSizeA(fs, FLT_MAX, 0, str);
     if (dim.x > limit) {
@@ -1486,7 +1488,13 @@ void NativeText(ImFont* font, float fs, const char* str, float x, float y, float
     for (float dx : {-edge, edge})
         for (float dy : {-edge, edge})
             dl->AddText(font, fs, {pos.x + dx, pos.y + dy}, IM_COL32(0, 3, 14, 245), str);
+    int first = dl->VtxBuffer.Size;
     dl->AddText(font, fs, pos, color, str);
+    if (bottom && first < dl->VtxBuffer.Size) {
+        // Only shade the letters. The dark outline stays the same on every background.
+        ImGui::ShadeVertsLinearColorGradientKeepAlpha(dl, first, dl->VtxBuffer.Size,
+            {x, y - fs * 0.40f}, {x, y + fs * 0.31f}, color, bottom);
+    }
     if (g_marks.On()) {
         g_marks.Text(str);
         g_marks.Rect(mark, pos, {pos.x + dim.x, pos.y + fs});
@@ -1623,13 +1631,16 @@ void Draw() {
     auto word = [lang](words::Key k) { return words::kRows[k.row].text[lang]; };
     if (visible) {
         bool title = row.title;
-        float sy = size.y / 448.f;
-        float x = size.x * 0.5f + (title ? 0 : 12.f * size.y / 384.f);
+        auto picture = cv::Picture(size.x, size.y, app::Widescreen() ? app::WideAspect() : 4.f / 3.f);
+        float sy = picture.height / 448.f;
+        float x = size.x * 0.5f + (title ? 0 : 12.f * picture.height / 384.f);
         ImFont* font = label_font;
         if (!font || (lang == words::kRu && !font->FindGlyphNoFallback(0x0412))) font = ImGui::GetFont();
-        NativeText(font, sy * (title ? 24 : 22), word("Quit"), x, (row.center + 1) * sy,
-             sy * (title ? 188 : 92), IM_COL32(238, 237, 223, 255),
-             title ? "native.title" : "native.pause");
+        // Both sprite sheets shade white to silver. The pause labels have a lighter base.
+        if (sy > 0)
+            NativeText(font, sy * (title ? 24 : 22), word("Quit"), x, picture.top + (row.center + 1) * sy,
+                       sy * (title ? 188 : 92), IM_COL32_WHITE, title ? "native.title" : "native.pause",
+                       title ? IM_COL32(192, 190, 192, 255) : IM_COL32(208, 206, 208, 255));
         if (row.selected) g_marks.Text("native.focus");
     }
     if (!asking) return;

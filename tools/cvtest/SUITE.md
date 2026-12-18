@@ -1,7 +1,7 @@
 # The regression suite
 
-For focused New Game+ and minimap checks without a game image, compile and run
-`tools/cvtest/feature_rules.cpp` with C++20 and `-Isrc`. It covers save eligibility, full and sparse slot lists,
+For focused checks without a game image, compile and run `tools/cvtest/feature_rules.cpp` with C++20 and `-Isrc`.
+It covers the title cursor and highlight timing, picture bounds, save eligibility, full and sparse slot lists,
 Devil identifiers, the carry list, room transforms, model offsets, parent cycles and triangle indices.
 
 Every feature of this port and the tests that cover it, in three tiers (TESTING.md, Tiers). `tools/cvtest/suite.py`
@@ -224,10 +224,13 @@ tests of an area (TESTING.md, focused runs).
 
 - `quit-title`, `quit-title-eu` and `quit-title-ptbr` wrap through Quit in both directions and check that Start
   held on the entry cannot answer its question. No and B return to the selection. Explicit Yes exits cleanly.
+  The tests check the white and silver parts of the lettering. Five consecutive frames from Quit to Options
+  must show the glow changing rows without flashing on New Game.
 - `quit-languages` switches through all seven launcher languages while the English game's question is open.
   The label, question and answers stay in English. The EU and PT-BR cases check the game's own language.
 - `quit-sound` simulates an unlocked Sound Select in an isolated US test game. The fourth line still opens
-  Sound Select and the fifth asks for confirmation to quit.
+  Sound Select and the fifth asks for confirmation to quit. A 21:9 picture in a 16:9 window checks that
+  the fifth label and the purple highlight stay together above the copyright.
 - `quit-pause` and `quit-pause-eu` navigate to the ninth row, cancel, resume play, reopen the pause menu and
   confirm. The runner checks the save and settings files for changes on exit.
 

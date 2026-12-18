@@ -388,6 +388,7 @@ PATH_AREAS = {
     "src/common/new_game_plus.h": PLUS_AREAS,
     "src/game/new_game_plus.cpp": PLUS_AREAS, "src/game_eu/new_game_plus.cpp": PLUS_AREAS,
     "src/common/native_quit.h": ("boot", "input-pad", "settings-menu", "language", "saves"),
+    "src/common/picture.h": ("boot", "settings-menu", "widescreen", "hud", "map"),
     "src/launcher/gamepad_win.cpp": ("launcher", "input-pad"),
     "src/common/pc_text.cpp": ("text-pc", "translation"), "src/common/setup.cpp": ("boot", "install-update"),
     "src/common/telemetry.cpp": ("runner",), "src/common/texpack.cpp": ("texpack", "buttons"),

@@ -612,7 +612,7 @@ bool QualifiedPausePage(const uint8_t* base) {
 
 // A title wrap goes through one extra row. While on it the game still has a valid, one-based
 // selection (New Game). No fake unlock or fifth index ever reaches Sound Select or the demo.
-static std::atomic<bool> s_title_quit{false};
+static std::atomic<native_quit::TitleCursor> s_title_cursor{};
 
 namespace ngplus { void Press(X86Context& ctx, uint8_t* base); }
 
@@ -625,7 +625,7 @@ X86_FUNC(CV_HOOK(CV_PAD_PRESSED)) {
     CV_ORIGINAL(CV_PAD_PRESSED)(ctx, base);
     if (caller == CV_PICK(0x340F3B, 0x342ACB)) ngplus::Press(ctx, base);
     if (caller == CV_PICK(0x3240C9, 0x325B79)) {
-        if (s_title_quit && (ctx.eax & 0x110)) native_quit::Ask(true);  // A or Start
+        if (s_title_cursor.load().selected && (ctx.eax & 0x110)) native_quit::Ask(true);  // A or Start
         if (native_quit::Active()) {
             ctx.eax = 0;
             std::memset(base + CV_PICK(0xB2927C, 0xB30BE0), 0, 4);  // suspend the attract-mode timer
@@ -647,18 +647,12 @@ X86_FUNC(CV_HOOK(CV_SET_FLAG)) {
             // Both versions keep the previous choice in EDI. The native last item is 3 or 4.
             uint32_t next;
             std::memcpy(&next, base + ctx.esp + 8, 4);
-            if (next != ctx.edi) {
-                if (s_title_quit) {
-                    s_title_quit = false;
-                    if (next == 2) next = 1;  // Down from Quit
-                } else if ((ctx.edi == 1 && next >= 3) || (ctx.edi >= 3 && next == 1)) {
-                    s_title_quit = true;
-                    next = 1;
-                }
-                std::memcpy(base + ctx.esp + 8, &next, 4);
-            }
+            auto cursor = s_title_cursor.load();
+            uint32_t choice = cursor.Move(ctx.edi, next);
+            s_title_cursor.store(cursor);
+            if (choice != next) std::memcpy(base + ctx.esp + 8, &choice, 4);
         } else {
-            s_title_quit = false;
+            s_title_cursor.store({});
         }
     }
     CV_ORIGINAL(CV_SET_FLAG)(ctx, base);
@@ -700,11 +694,12 @@ X86_FUNC(CV_HOOK(CV_TITLE_XY)) {
         bool sound = (line & 31) == 4;  // first row at 68 with Sound Select, 76 without
         int row = (line - (sound ? 68 : 76)) / 32;
         int first = sound ? 50 : 68, spacing = sound ? 30 : 32, count = sound ? 4 : 3;
-        if (!word && s_title_quit) row = count;
+        bool quit = s_title_cursor.load().highlight;
+        if (!word && quit) row = count;
         y = first + row * spacing - offset;
         std::memcpy(base + ctx.esp + 12, &y, 4);
         if (word && row == 0 && base[CV_PICK(0xB29278, 0xB30BDC)] == 1)
-            native_quit::Row(true, first + count * spacing, s_title_quit);
+            native_quit::Row(true, first + count * spacing, quit);
     }
     CV_ORIGINAL(CV_TITLE_XY)(ctx, base);
 }

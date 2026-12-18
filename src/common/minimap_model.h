@@ -2,26 +2,12 @@
 // shapes or discovery data are supplied by the port. All offsets are little-endian.
 #pragma once
 
-#include <algorithm>
 #include <cmath>
 #include <cstdint>
 #include <cstring>
 #include <span>
 
 namespace minimap {
-
-// Match the renderer's centred, whole-pixel viewport. The HUD must stay
-// inside the picture even with a 4:3 game on a wide display or vice versa.
-struct Frame {
-    float right, top, height;
-};
-
-inline Frame Picture(float w, float h, float aspect) {
-    if (!(w > 0 && h > 0 && aspect > 0)) return {};
-    float width = std::min(w, h * aspect), height = std::min(h, w / aspect);
-    return {std::floor((w - width) / 2) + std::round(width),
-            std::floor((h - height) / 2), std::round(height)};
-}
 
 struct Point {
     float x, z;

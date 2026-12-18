@@ -7,7 +7,9 @@
 #include <vector>
 
 #include "common/minimap_model.h"
+#include "common/native_quit.h"
 #include "common/new_game_plus.h"
+#include "common/picture.h"
 
 namespace {
 
@@ -132,17 +134,49 @@ void SaveRules() {
 }
 
 
-void MapRules() {
-    using namespace minimap;
+void TitleRules() {
+    // Both title layouts, with and without Sound Select. The original menu
+    // draws the old choice for one tick, then highlights the new choice.
+    for (unsigned last : {3u, 4u}) {
+        for (unsigned row = 1; row <= last + 1; ++row) {
+            for (int step : {-1, 0, 1}) {
+                const bool quit = row > last;
+                native_quit::TitleCursor cursor{quit, !quit};
+                unsigned previous = quit ? 1 : row;
+                unsigned next = (previous - 1 + last + step) % last + 1;
+                unsigned target = (row - 1 + last + 1 + step) % (last + 1) + 1;
+                unsigned choice = cursor.Move(previous, next);
+                assert(choice == (target > last ? 1 : target));
+                assert(cursor.selected == (target > last));
+                assert(cursor.highlight == quit);
+                assert(cursor.Move(choice, choice) == choice);
+                assert(cursor.highlight == cursor.selected);
+            }
+        }
+        native_quit::TitleCursor cursor{};
+        assert(cursor.Move(last, 1) == 1 && cursor.selected && !cursor.highlight);
+        assert(cursor.Move(1, last) == last && !cursor.selected && cursor.highlight);
+        assert(cursor.Move(last, last) == last && !cursor.highlight);
+    }
+}
+
+void PictureRules() {
+    using cv::Picture;
     auto wide = Picture(3440, 1440, 3440.f / 1440.f);
     assert(wide.right == 3440 && wide.height == 1440 && wide.top == 0);
     auto classic = Picture(960, 540, 4.f / 3.f);
     assert(classic.right == 840 && classic.height == 540 && classic.top == 0);
     auto bars = Picture(1280, 1024, 16.f / 9.f);
     assert(bars.right == 1280 && bars.height == 720 && bars.top == 152);
+    auto ultra = Picture(1920, 1080, 64.f / 27.f);
+    assert(ultra.right == 1920 && ultra.height == 810 && ultra.top == 135);
     auto odd = Picture(1001, 481, 16.f / 9.f);
     assert(odd.right == 927 && odd.height == 481 && odd.top == 0);
     assert(Picture(0, 720, 16.f / 9.f).height == 0);
+}
+
+void MapRules() {
+    using namespace minimap;
     constexpr Point directions[] = {{2, 3}, {3, -2}, {-2, -3}, {-3, 2}};
     for (int16_t k = 0; k < 4; ++k) {
         Placement p{1, -1, k};
@@ -217,6 +251,8 @@ void MapRules() {
 
 int main() {
     SaveRules();
+    TitleRules();
+    PictureRules();
     MapRules();
-    std::puts("New Game+ and minimap rules passed");
+    std::puts("New Game+, title cursor, picture and minimap rules passed");
 }
