@@ -32,7 +32,7 @@
       ]
     },
     {
-      "press": "1000:a,4000:a,4600:a,5200:a,6000:start,7000:a,9000:a,13000:left,14000:a,18000:a,21000:a,24000:a,36500:start,41000:start,42000:wait",
+      "press": "500:up,1000:a,4000:a,4600:a,5200:a,6000:start,7000:a,9000:a,13000:left,14000:a,18000:a,21000:a,24000:a,36500:start,41000:start,42000:wait",
       "shot": "after-movies",
       "note": "New Game, name AAA, create the save, skip the movies"
     },

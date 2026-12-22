@@ -51,6 +51,10 @@ def seed(mode, eu, dest, full=False):
     inv, chart, progress, lookup = ((0xB31CB0, 0xB09230, 0xB23258, 0xB48E48) if eu else
                                    (0xB2A350, 0xB01C20, 0xB1B900, 0xB414E8))
     changes = {progress: 0x6000, progress + 0x54C0: 1, inv + 0x484: 0x10142}
+    if full:
+        # The packed roster has already finished NG+5. Save cycle 6 and
+        # check that Continue still applies the fifth difficulty tier.
+        changes[(0xB2B060 if eu else 0xB23700) + 4] = 5
     if mode != 2:
         # The existing midgame test save includes five Devils, one in storage,
         # a shard, equipment, abilities and materials. Rebuild the live ID index
@@ -145,11 +149,44 @@ def playable():
                                        ["menu", "0:b,30f:wait"]])
 
 
-def start(mode, from_credits=False, full=False):
+def title_picker(overwrite, tier):
+    # The credits fixture has an unfinished slot before the clear, which
+    # also gives us a real occupied destination. Reject overwrites first.
+    source = 2 if overwrite else 1
+    route = [
+        press("up", expect=["ui.title.cursor == 0", "'ngplus.focus' not in menu_texts"]),
+        press("up", shot="plus", expect=["'ngplus.focus' in menu_texts", "'art.plus' in menu_texts"]),
+        press("up", expect=["'native.focus' in menu_texts"]),
+        press("down", expect=["'ngplus.focus' in menu_texts"]),
+        press("a"), until(f"ui.screen == 'load_slots' and plus_source == {source}", "source",
+                          expect=[f"save_cycle == {5 if tier == 5 else 0}"]),
+        press("down", expect=["not plus_source"]), press("a", expect=["not plus_target"]),
+        press("up"), press("a", expect=[f"plus_target == {source + 1}"]),
+        press("up"), press("a", shot="protected", expect=["'ngplus.yes' not in menu_controls",
+                                                          f"plus_source == plus_target == {source}"]),
+        press("b", expect=["not plus_target"]), press("a"), press("up" if overwrite else "down"),
+    ]
+    if overwrite:
+        route.extend([
+            press("up", expect=["plus_target == 1"]),
+            press("a", shot="overwrite", expect=["'ngplus.focus.no' in menu_texts"]),
+            press("a", expect=["'ngplus.yes' not in menu_controls", "plus_target == 1"]),
+            press("a"), press("b", expect=["'ngplus.yes' not in menu_controls"]),
+            press("a"), press("left", shot="yes", expect=["'ngplus.focus.yes' in menu_texts"]),
+        ])
+    else:
+        route.append(press("a", shot="empty", expect=["plus_target == 3", "'ngplus.focus.yes' in menu_texts",
+                                                       f"plus_tier == {tier}"]))
+    return route
+
+
+def start(mode, from_credits=False, full=False, source_name=None):
     title = until("ui.screen == 'title' and ui.title.live == 1 and ui.title.cursor == 1 and ui.title.since >= 1",
                   timeout=120)
     play = playable()
-    expected = [f"mode == {mode}", "cycle == 1", "map == 5 and room == 1", "name == 'BBB'", "disk_ok"]
+    cycle = 6 if full else 1
+    name = source_name if source_name is not None else "BBB"
+    expected = [f"mode == {mode}", f"cycle == {cycle}", "map == 5 and room == 1", f"name == {name!r}", "disk_ok"]
     if from_credits:
         expected += ["player.exp == 180", "player.gold == 45", "player.hp_max == 130",
                      "len(evo.devils) == 1", "devil_out.id == 1"]
@@ -159,22 +196,24 @@ def start(mode, from_credits=False, full=False):
         expected += ["player.exp == 30202", "player.gold == 3353", "player.hp_max == 311",
                      f"len(evo.devils) == {59 if full else 5}", "devil_out.id == 5"]
     load = steps("title-continue")
-    select = until("ui.screen == 'load_slots' and save_cursor == 3", "resume",
-                   poll_by=[["ui.screen == 'load_slots' and save_cursor != 3", "0f:down:4f,6f:wait:12f"]],
-                   expect=["not plus_source and not plus_target"])
+    dest = 1 if from_credits else 3
+    select = until(f"ui.screen == 'load_slots' and save_cursor == {dest}", "resume",
+                   poll_by=[[f"ui.screen == 'load_slots' and save_cursor != {dest}",
+                           "0f:up:4f,6f:wait:12f" if from_credits else "0f:down:4f,6f:wait:12f"]],
+                   expect=["not plus_source and not plus_target", f"save_cycle == {cycle}"])
     walk = {"press": "0f:lsu:40f,42f:wait:5f", "shot": "walk",
             "expect": ["player.pos[2] - prev.player.pos[2] > 100", f"mode == {mode}"]}
-    if from_credits:
-        choose = [
-            until("ui.screen == 'save_slots' and save_cursor == 1", "unfinished", expect=["not plus_source"]),
-            press("y", expect=["not plus_target and save_cursor == 1"]),
-            press("down", shot="clear", expect=["plus_source == 2"]),
-            press("y", shot="last", expect=["plus_target == 3"]),
-        ]
+    if source_name is not None:
+        choose = title_picker(from_credits, min(5, cycle))
     else:
         choose = [
+            press("up"), until("ui.title.cursor == 0"), press("a"), until("ui.screen == 'name'"),
+            {"press": "0f:right:4f,20f:a:4f,38f:a:4f,56f:a:4f,74f:start:4f,100f:a:4f"},
+            until("ui.screen == 'name_confirm' and ui.yes_no == 0"), press("a"),
             until("ui.screen == 'save_slots' and plus_source == 1 and not plus_target", "eligible"),
-            press("y", shot="ask", expect=["plus_target == 2", "'ngplus.from' in menu_controls",
+            press("y", shot="ask", expect=["plus_target == 2", f"plus_tier == {min(5, cycle)}",
+                                            f"any('Difficulty {min(5, cycle)}/5' in t for t in menu_texts)",
+                                            "'ngplus.from' in menu_controls",
                                             "'ngplus.to' in menu_controls", "'ngplus.actions' in menu_controls"]),
             press("left", shot="last", expect=["plus_target == 5"]),
             press("b", shot="cancel", expect=["not plus_target", "plus_source == 1", "ui.screen == 'save_slots'"]),
@@ -182,12 +221,9 @@ def start(mode, from_credits=False, full=False):
             press("y", expect=["not plus_target"]),
             press("up"), press("y"), press("right", expect=["plus_target == 3"]),
         ]
-    return [title, press("up"), until("ui.title.cursor == 0"), press("a"),
-            until("ui.screen == 'name'"),
-            {"press": "0f:right:4f,20f:a:4f,38f:a:4f,56f:a:4f,74f:start:4f,100f:a:4f"},
-            until("ui.screen == 'name_confirm' and ui.yes_no == 0"), press("a"), *choose,
+    return [title, *choose,
             press("a", 3), until("ui.msg == 'saved' and ui.screen == 'away'", "written", stable=1,
-                                expect=["disk_ok", "cycle == 1"]),
+                                expect=["disk_ok", f"cycle == {cycle}"]),
             {**play, "shot": "started", "expect": expected}, walk,
             {"press": "0:back+start:1850,1950:wait:100"}, title,
             *load[1:3], select, *load[3:], {**play, "shot": "reloaded", "expect": expected}]
@@ -230,6 +266,7 @@ class CheckGame(cvtest.Game):
     def __init__(self, build, folder, scenario, **kwargs):
         self.before = slots(Path(scenario["save"]))
         self.source = self.before[1 if scenario["name"] == "plus-credits" else 0]
+        self.dest = 0 if scenario["name"] == "plus-credits" else 2
         self.mode = word(self.source, INFO)
         assert word(self.source, STORY) & 0x2000
         self.checked = False
@@ -241,9 +278,9 @@ class CheckGame(cvtest.Game):
             ui = state.get("ui") or {}
             if not self.checked and ui.get("msg") == "saved" and ui.get("screen") == "away":
                 after = slots(self.folder / "hdd")
-                errors = checks(self.source, after[2], self.mode)
-                for i in (0, 1, 3, 4):
-                    if after[i] != self.before[i]:
+                errors = checks(self.source, after[self.dest], self.mode)
+                for i in range(5):
+                    if i != self.dest and after[i] != self.before[i]:
                         errors.append(f"slot {i + 1} changed")
                 if errors:
                     print("slot comparison failed", errors)
@@ -278,11 +315,22 @@ def main():
                 return 1
         elif not run(name + "-seed", seed(mode, eu, save, full)):
             return 1
-        route = start(mode, from_credits, full)
+        # Exercise both entry points. The title path reuses the slot name.
+        source_name = None
+        if eu or from_credits:
+            source = slots(save)[1 if from_credits else 0]
+            source_name = source[INFO + 16:INFO + 48].split(b"\0")[0].decode("ascii")
+        route = start(mode, from_credits, full, source_name)
         if full:
             route.extend(full_roster())
         elif mode != 2 and not from_credits:
             route.extend(change_summon())
+        # Force a fresh spawn after Continue. Check the room before a
+        # carried Devil has time to damage any of the Skeletons.
+        hp = 219 if full else 133 if mode == 1 else 108
+        route += [{"press": "0:warp=5.3,5f:wait:10f"},
+                  until("map == 5 and room == 3 and not loading and len(enemies) >= 2", "skeletons",
+                        stable=1, expect=[f"all(e.type == 7 and e.hp == {hp} for e in enemies)"])]
         return 0 if run(name, route, save=str(save)) else 1
 
 

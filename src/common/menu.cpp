@@ -1513,7 +1513,7 @@ void DrawNewGamePlus() {
         expires = ImGui::GetTime() + 7.0;
     }
     if (deferred && (RoomId() != deferred || ImGui::GetTime() >= expires)) deferred = 0;
-    if (!p.source && !p.empty && !(deferred && GameplayHudVisible())) return;
+    if (!p.page && !p.source && !p.empty && !(deferred && GameplayHudVisible())) return;
     const int lang = GameLanguage();
     auto word = [lang](words::Key k) { return words::kRows[k.row].text[lang]; };
     auto binding = [&](int control, const char* xbox, words::Key ps2) {
@@ -1530,14 +1530,33 @@ void DrawNewGamePlus() {
     auto line = [&](float y, float height, const std::string& label, ImU32 ink, const char* mark) {
         NativeText(ImGui::GetFont(), height * u, label.c_str(), cx, y, 456 * u, ink, mark);
     };
-    if (!p.source && !p.empty) {
+    if (!p.page && !p.source && !p.empty) {
         dl->AddRectFilled({cx - 232 * u, cy + 100 * u}, {cx + 232 * u, cy + 131 * u}, IM_COL32(3, 13, 48, 206));
         line(cy + 115 * u, 17, word("I.D. roster full. Make room at Julia's shop and return."), gold, "ngplus.full");
         return;
     }
+    if (p.page == ngplus::Source || p.page == ngplus::Destination) {
+        const auto accept = binding(cv::kKeyA, "A", "Cross");
+        std::string hint;
+        if (p.page == ngplus::Source) {
+            hint = p.source ? accept + "    " + word("Choose a completed save")
+                            : word("Highlight a completed save for New Game+.");
+        } else if (p.source == p.target) {
+            hint = word("Choose a different slot. This save is protected.");
+        } else {
+            hint = accept + "    " + word("Choose a destination") + "    /    " +
+                   (p.occupied ? word("Overwrite slot") : word("Empty slot")) + " " + std::to_string(p.target);
+        }
+        dl->AddRectFilled({cx - 264 * u, 4 * u}, {cx + 264 * u, 48 * u}, IM_COL32(3, 13, 48, 226));
+        std::string caption = word("New Game+");
+        if (p.page == ngplus::Destination) caption += std::string("    /    ") + word("Source slot") + " " + std::to_string(p.source);
+        line(15 * u, 16, caption, gold, "ngplus.title");
+        line(35 * u, 18, hint, IM_COL32_WHITE, "ngplus.hint");
+        return;
+    }
     if (!p.target) {
         std::string hint;
-        if (!p.empty) hint = word("New Game+ needs an empty slot.");
+        if (!p.empty) hint = word("To replace a save, choose New Game+ on the title screen.");
         else if (!p.source) hint = word("Highlight a completed save for New Game+.");
         else hint = binding(cv::kKeyY, "Y", "Triangle") + "    " + word("New Game+");
         dl->AddRectFilled({cx - 232 * u, 10 * u}, {cx + 232 * u, 41 * u}, IM_COL32(3, 13, 48, 206));
@@ -1549,12 +1568,27 @@ void DrawNewGamePlus() {
     dl->AddRect({cx - 244 * u, cy - 89 * u}, {cx + 244 * u, cy + 89 * u}, IM_COL32(129, 189, 240, 255), 0, 0, u);
     dl->AddRect({cx - 240 * u, cy - 85 * u}, {cx + 240 * u, cy + 85 * u}, IM_COL32(36, 85, 133, 255));
     const char* mode = p.mode == 2 ? "Trevor" : p.mode == 1 ? "Crazy" : "Hector";
-    line(cy - 64 * u, 22, std::string(word("New Game+")) + "   /   " + mode, gold, "ngplus.title");
+    line(cy - 64 * u, 22, std::string(word("New Game+")) + "   /   " + mode + "   /   " +
+                         word("Difficulty") + " " + std::to_string(p.tier) + "/" + std::to_string(ngplus::kLastTier),
+         gold, "ngplus.title");
     line(cy - 35 * u, 16, std::string(word("Source slot")) + " " + std::to_string(p.source), pale, "ngplus.from");
-    std::string target = std::string(word("Empty slot")) + " " + std::to_string(p.target);
+    std::string target = std::string(p.occupied ? word("Overwrite slot") : word("Empty slot")) + " " + std::to_string(p.target);
     if (p.empty > 1) target = "<    " + target + "    >";
     dl->AddRectFilled({cx - 152 * u, cy - 18 * u}, {cx + 152 * u, cy + 15 * u}, IM_COL32(111, 41, 127, 255), 3 * u);
     line(cy - 2 * u, 20, target, IM_COL32_WHITE, "ngplus.to");
+    if (p.page == ngplus::Confirm) {
+        line(cy + 32 * u, 16, p.occupied ? word("Replace this save permanently?") : word("Start New Game+?"),
+             p.occupied ? gold : pale, "ngplus.keep");
+        for (bool yes : {true, false}) {
+            float x = cx + (yes ? -68 : 68) * u;
+            bool focus = yes == p.yes;
+            if (focus) dl->AddRectFilled({x - 60*u, cy + 48*u}, {x + 60*u, cy + 79*u}, IM_COL32(111, 41, 127, 255));
+            NativeText(ImGui::GetFont(), 18*u, yes ? word("Yes") : word("No"), x, cy + 63*u, 110*u,
+                       focus ? gold : pale, yes ? "ngplus.yes" : "ngplus.no");
+            if (focus) g_marks.Text(yes ? "ngplus.focus.yes" : "ngplus.focus.no");
+        }
+        return;
+    }
     line(cy + 32 * u, 16, word("Your original save will stay unchanged."), pale, "ngplus.keep");
     line(cy + 63 * u, 16, binding(cv::kKeyA, "A", "Cross") + "  " + word("Start game") + "       " +
                          binding(cv::kKeyB, "B", "Circle") + "  " + word("Cancel"), gold, "ngplus.actions");
@@ -1572,13 +1606,15 @@ ImFont* label_font = nullptr;
 struct RowState {
     uint32_t frame;
     int16_t center;
-    bool title, selected;
+    uint8_t plusCenter; // title Y relative to the screen centre
+    bool title : 1, selected : 1, plusSelected : 1;
 };
 std::atomic<RowState> drawn{};
 
-bool DrawWord(bool title, const char* text, float x, float y, float sy, uint8_t light) {
-    const auto& word = art::Current(title).At(sy * app::Get().render_percent / 100.f);
-    if (word.text != text || word.triangles.empty()) return false;
+bool DrawWord(bool title, const char* text, float x, float y, float sy, uint8_t light, bool plus = false) {
+    const auto& label = plus ? art::plus_label : art::Current(title);
+    const auto& word = label.At(sy * app::Get().render_percent / 100.f);
+    if ((!plus && word.text != text) || word.triangles.empty()) return false;
     auto* dl = ImGui::GetForegroundDrawList();
     float dx = sy * (7.f / 6.f) / word.scale, dy = sy / word.scale;
     // The original sprites line up with pixel centres on a 512 x 448 grid.
@@ -1595,9 +1631,9 @@ bool DrawWord(bool title, const char* text, float x, float y, float sy, uint8_t 
         dl->PrimWriteVtx({origin.x + (v.x + .5f) * dx, origin.y + (v.y + .5f) * dy}, uv, Shade(v.color, light));
     if (g_marks.On()) {
         g_marks.Text(text);
-        g_marks.Rect(title ? "native.title" : "native.pause", origin,
+        g_marks.Rect(plus ? "native.plus" : title ? "native.title" : "native.pause", origin,
                      {origin.x + word.width * dx, origin.y + word.height * dy});
-        g_marks.Text(title ? "art.title" : "art.pause");
+        g_marks.Text(plus ? "art.plus" : title ? "art.title" : "art.pause");
         if (word.scale > 1) g_marks.Text("art.hd");
     }
     return true;
@@ -1605,8 +1641,8 @@ bool DrawWord(bool title, const char* text, float x, float y, float sy, uint8_t 
 
 }  // namespace
 
-void Row(bool title, int y, bool selected) {
-    drawn.store({d3d::Swaps(), int16_t(title ? y + 224 : y), title, selected});
+void Row(bool title, int y, bool selected, int plusY, bool plusSelected) {
+    drawn.store({d3d::Swaps(), int16_t(title ? y + 224 : y), uint8_t(plusY), title, selected, plusSelected});
 }
 
 bool Active() { return question != Question::Off; }
@@ -1676,6 +1712,14 @@ void Draw() {
             NativeText(font, sy * (title ? 24 : 22), word("Quit"), x, picture.top + (row.center + 1) * sy,
                        sy * (title ? 188 : 92), Shade(IM_COL32_WHITE, light), title ? "native.title" : "native.pause",
                        Shade(title ? IM_COL32(192, 190, 192, 255) : IM_COL32(208, 206, 208, 255), light));
+        if (light && sy > 0 && row.plusCenter) {
+            auto caption = word("New Game+");
+            float y = picture.top + (224 + row.plusCenter) * sy;
+            if (!DrawWord(true, caption, x, y, sy, light, true))
+                NativeText(font, sy * 24, caption, x, y, sy * 208, Shade(IM_COL32_WHITE, light),
+                           "native.plus", Shade(IM_COL32(192, 190, 192, 255), light));
+            if (row.plusSelected) g_marks.Text("ngplus.focus");
+        }
         if (row.selected) g_marks.Text("native.focus");
     }
     if (!asking) return;

@@ -553,9 +553,11 @@ std::string GameStateJson() {
     auto plus = ngplus::Current();
     j.Int("plus_source", plus.source);
     j.Int("plus_target", plus.target);
+    j.Int("plus_tier", plus.tier);
     uint32_t cursor = 0;
-    j.Int("save_cursor", SlotListUp(false) && Read(cv::kSavePage + 16, cursor) && cursor < ngplus::kSlots
-                           ? cursor + 1 : 0);
+    const bool onSlot = SlotListUp(false) && Read(cv::kSavePage + 16, cursor) && cursor < ngplus::kSlots;
+    j.Int("save_cursor", onSlot ? cursor + 1 : 0);
+    j.Int("save_cycle", onSlot ? ngplus::DrawnCycle(cursor) : 0);
     uint32_t cycle = 0;
     if (Read(cv::kGameInfo + 4, cycle)) j.Int("cycle", cycle);
     // the enemy locked on, its actor as in "enemies"; 0 none. Hector's record has his lock-on at +0x90 (the game's

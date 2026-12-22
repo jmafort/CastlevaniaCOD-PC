@@ -3,10 +3,10 @@
   "settings": {"game_language": 1},
   "note": "The title screen's menu in the game's language, read word for word by the judge: the European release's game_language (1 English, 3 German, 4 French, 5 Spanish, 6 Italian: --set game_language=4 --release eu), the USA release English whatever it is set to (its disc's other languages are empty), Portuguese with the Brazilian Portuguese translation (--set translation=PTBR-PS2, its titleue.dar). The judge names the set of the menu's three entries it reads, each set the title's own words (Neues Spiel, Fortsetzen, Optionen in German), or other (readable words that are none of them) or unreadable (no menu, or words that cannot be read). Two expects: the judge answered (an outage of the judge, its CLI or sign-in, fails the first alone, said as such: screen.ask is None), and its answer is the cell's set.",
   "steps": [
-    {"until": "ui.screen == 'title' and ui.title.live == 1 and ui.title.cursor == 0", "timeout": 120, "poll": "10f:wait",
+    {"until": "ui.screen == 'title' and ui.title.live == 1 and ui.title.cursor == 1", "timeout": 120, "poll": "10f:wait",
      "stable": 2, "why": "ui", "shot": "title",
      "note": "the title's menu up and taking input (telemetry ui), drawn in full",
-     "ask": {"question": "Read the three entries of the title screen's menu under the logo, word for word (the first one is highlighted). Which of these sets are they exactly?",
+     "ask": {"question": "Read the three entries of the title screen's menu under the logo, word for word (Continue is highlighted). Which of these sets are they exactly?",
              "choices": {"english": "New Game, Continue, Options",
                          "german": "Neues Spiel, Fortsetzen, Optionen",
                          "french": "Nouv. partie, Continuer, Options",

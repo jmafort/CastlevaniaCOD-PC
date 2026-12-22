@@ -3,17 +3,17 @@
   "note": "A fresh start, the game never beaten: New Game named @CRAZY (typed on the name screen's letters), a new save, the movies skipped, then Hector in Crazy mode in the first courtyard (hooks.cpp: the name codes).",
   "steps": [
     {
-      "until": "ui.screen == 'title' and ui.title.live == 1 and ui.title.cursor == 0",
+      "until": "ui.screen == 'title' and ui.title.live == 1 and ui.title.cursor == 1",
       "timeout": 120,
       "poll": "10f:wait",
       "stable": 2,
       "why": "ui",
-      "note": "the title's menu up and taking input, New Game under the cursor (no save on the disk)",
+      "note": "the title's menu up and taking input, Continue under the cursor (no save on the disk)",
       "shot": "title",
       "judge": false
     },
     {
-      "press": "0f:a:4f",
+      "press": "0f:up:4f,18f:a:4f",
       "note": "New Game"
     },
     {

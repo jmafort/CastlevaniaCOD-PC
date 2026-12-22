@@ -3,26 +3,14 @@
  "note": "The save and load messages that named the Xbox (src/common/pc_text.cpp: data\\global2ue.dar's and the European global2e?.dar's) as shown: Continue with no save on the hard disk, its load page's message read from the game (telemetry pctext: the box's words in full, which file message they are, and every message of the file read held as its PC words after the reads) and by the judge word for word, in each release's own table: USA and European English 'No game data present on your PC.', German 'Keine Spieldaten am PC gefunden.', French 'Aucun jeu présent sur le PC.', Spanish 'No hay datos de partida en el PC.' (its file's ten changes, the stolen gold's format among them), Italian 'Sul PC non sono presenti dati di gioco.' (--release eu --set game_language=1/3/4/5/6). With the Brazilian Portuguese translation (--set translation=PTBR-PS2) the box is the catalog's text 1631, which the port gives in Brazilian Portuguese 'Não há dados do jogo no seu PC.' (src/common/translation.cpp kPcTexts; the pack's own words are the PS2's memory card message, which the judge can answer and which fails), and the page's header reads CARREGAR alone: the device label's place, measured (screen.edges: the HARD DISK picture some 27 in the other cells, the PS2 slot labels the pack's sheet has there 20 and 17 at the bar's end, a plain bar 7 to 9). CV_TRANSLATION_PC_TEXT=0 (the pack as it is) fails the B cell. A message left as the release has it fails here (the judge reads Xbox, the words differ, its offset is listed); the start's own no-data box and the new game's question are other messages and do not pass for it.",
  "steps": [
   {
-   "until": "ui.screen == 'title' and ui.title.live == 1 and ui.title.cursor == 0",
+   "until": "ui.screen == 'title' and ui.title.live == 1 and ui.title.cursor == 1",
    "timeout": 120,
    "poll": "10f:wait",
    "stable": 2,
    "why": "ui",
    "shot": "title",
    "judge": false,
-   "note": "the title's menu up and taking input, New Game under the cursor (no save on the hard disk)"
-  },
-  {
-   "press": "0f:down:4f",
-   "note": "to Continue"
-  },
-  {
-   "until": "ui.screen == 'title' and ui.title.live == 1 and ui.title.cursor == 1",
-   "timeout": 30,
-   "poll": "10f:wait",
-   "stable": 2,
-   "why": "ui",
-   "note": "Continue under the cursor"
+   "note": "the title's menu up and taking input, Continue under the cursor (no save on the hard disk)"
   },
   {
    "press": "0f:a:4f",

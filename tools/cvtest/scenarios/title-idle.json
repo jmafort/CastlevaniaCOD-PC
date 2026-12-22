@@ -7,7 +7,7 @@
   "steps": [
     {
       "judge": false,
-      "until": "ui.screen == 'title' and ui.title.live == 1 and ui.title.cursor == 0",
+      "until": "ui.screen == 'title' and ui.title.live == 1 and ui.title.cursor == 1",
       "shot": "empty-title",
       "why": "ui",
       "stable": 2,
@@ -29,14 +29,14 @@
         "not found(runlog,'Relaunched')"
       ],
       "judge": false,
-      "until": "not player.active and ui.screen == 'title' and ui.title.live == 1 and ui.title.cursor == 0",
+      "until": "not player.active and ui.screen == 'title' and ui.title.live == 1 and ui.title.cursor == 1",
       "shot": "empty-return",
       "why": "ui",
       "stable": 2,
       "timeout": 30
     },
     {
-      "press": "0:a:4f,40f:wait"
+      "press": "0f:up:4f,18f:a:4f,58f:wait"
     },
     {
       "until": "ui.screen == 'name'",

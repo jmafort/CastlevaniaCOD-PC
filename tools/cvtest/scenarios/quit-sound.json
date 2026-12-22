@@ -8,6 +8,7 @@
      "note": "The 21:9 picture has 90-pixel bars above and below. Both the fifth label and its highlight belong at y=565.",
      "find": {"label": {"box": [0.42,0.765,0.58,0.809], "min": [174,174,174]}},
      "expect": ["'art.title' in menu_texts", "screen.find.label and screen.find.label.n > 50 and abs(screen.find.label.cy - 0.785) < 0.01"]},
+    {"press": "0f:up:4f,16f:wait:8f", "expect": ["ui.title.cursor == 0"]},
     {"press": "0f:up:4f,22f:wait:8f", "shot": "quit", "tint": {"quit": [0.4,0.768,0.6,0.802]},
      "expect": ["'native.focus' in menu_texts", "screen.tint.quit < -10"]},
     {"press": "0f:up:4f,22f:wait:8f", "shot": "sound", "expect": ["ui.title.cursor == 3", "'native.focus' not in menu_texts"]},

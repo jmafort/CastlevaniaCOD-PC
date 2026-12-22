@@ -5,6 +5,7 @@
   "steps": [
     {"until": "ui.screen == 'title' and ui.title.live == 1 and frame >= 640", "poll": "10f:wait", "timeout": 120,
      "stable": 2, "shot": "title", "expect": ["'native.title' in menu_controls", "'native.focus' not in menu_texts"]},
+    {"press": "0f:up:4f,16f:wait:8f", "expect": ["ui.title.cursor == 0"]},
     {"press": "0f:up:4f,20f:wait:10f", "expect": ["'native.focus' in menu_texts"]},
     {"press": "0f:a:5f,20f:wait:10f", "expect": ["'native.focus.no' in menu_texts"]},
     {"settings_file": {"launcher_language": "en"}, "press": "0f:wait:90f", "shot": "en",

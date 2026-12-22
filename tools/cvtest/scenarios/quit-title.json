@@ -19,6 +19,7 @@
      "expect": ["'native.title' in menu_controls", "'art.title' in menu_texts", "'native.focus' not in menu_texts",
                 "screen.find.bright and screen.find.bright.n > 5", "screen.find.silver and screen.find.silver.n > 10",
                 "not screen.find.white_base"]},
+    {"press": "0f:up:4f,16f:wait:8f", "expect": ["ui.title.cursor == 0"]},
     {"press": "0f:up:4f,20f:wait:10f", "shot": "quit", "files_kept": true, "expect": ["'native.focus' in menu_texts"]},
     {"press": "0f:up:1f", "shot": "quit-to-options", "samples": {"n": 5, "every": 1},
      "note": "Measure the purple glow every frame. The game internally uses New Game for Quit, but that row must never light on the way up to Options.",

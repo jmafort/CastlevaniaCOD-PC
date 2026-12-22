@@ -3,13 +3,13 @@
  "note": "A fresh start by the game's pages (telemetry ui, as title-name.json and title-new.json go): the title, New Game as AAA, a new save, the opening movies skipped as soon as they play, then Hector in the first courtyard: standing (with sound played by then: the title's music, the courtyard), walking, the pause menu. newgame-timed.json is the same by the clock, as it was through 1.15",
  "steps": [
   {
-   "until": "ui.screen == 'title' and ui.title.live == 1 and ui.title.cursor == 0 and frame >= 640",
+   "until": "ui.screen == 'title' and ui.title.live == 1 and ui.title.cursor == 1 and frame >= 640",
    "timeout": 120,
    "poll": "10f:wait",
    "stable": 2,
    "why": "ui",
    "shot": "title",
-   "note": "the title with New Game under the cursor, by its page (telemetry ui), held two polls, and its castle faded in (frame 640; the page is live from about 480): a slow start (a cold shader cache) only waits longer; in widescreen its castle reaches the screen's sides (the Brazilian Portuguese translation's title has a castle of its own, which stood as a 4:3 box through 1.14.0: 0 at both sides against 70 and 49)",
+   "note": "the title with Continue under the cursor, by its page (telemetry ui), held two polls, and its castle faded in (frame 640; the page is live from about 480): a slow start (a cold shader cache) only waits longer; in widescreen its castle reaches the screen's sides (the Brazilian Portuguese translation's title has a castle of its own, which stood as a 4:3 box through 1.14.0: 0 at both sides against 70 and 49)",
    "luma": {
     "left": [
      0.0,
@@ -31,7 +31,7 @@
    ]
   },
   {
-   "press": "0f:a:4f",
+   "press": "0f:up:4f,18f:a:4f",
    "note": "New Game"
   },
   {

@@ -36,6 +36,25 @@ void SaveRules() {
             }
         }
     }
+    // A cycle is visible before the next clear, independently of
+    // difficulty. Ignore stale data in empty slots and signed garbage.
+    assert(SlotCycle(slot) == 0);
+    for (uint32_t n : {1u, 5u, 6u, 0x7FFFFFFFu, 0x80000000u, 0xFFFFFFFFu}) {
+        Put(slot, kInfo + 4, n);
+        Put(slot, 0, 0);
+        assert(SlotCycle(slot) == 0);
+        Put(slot, 0, 1);
+        assert(SlotCycle(slot) == (n <= 0x7FFFFFFFu ? n : 0u));
+    }
+    Put(slot, kInfo + 4, 0);
+    for (unsigned width : {0u, 1u, 42u, 43u, 44u, 86u, 87u, 88u, 150u}) {
+        for (unsigned limit : {43u, 87u}) {
+            const float scale = FitSlotText(0.8f, width, limit);
+            assert(scale > 0 && scale <= 0.8f);
+            assert(scale * width <= 0.8f * limit + 0.001f);
+            if (width <= limit) assert(scale == 0.8f);
+        }
+    }
     auto* old = slot + kInventory;
     Put(old, kCount, 1);
     assert(!Eligible(slot));
@@ -135,29 +154,101 @@ void SaveRules() {
 }
 
 
-void TitleRules() {
-    // Both title layouts, with and without Sound Select. The original menu
-    // draws the old choice for one tick, then highlights the new choice.
-    for (unsigned last : {3u, 4u}) {
-        for (unsigned row = 1; row <= last + 1; ++row) {
-            for (int step : {-1, 0, 1}) {
-                const bool quit = row > last;
-                native_quit::TitleCursor cursor{quit, !quit};
-                unsigned previous = quit ? 1 : row;
-                unsigned next = (previous - 1 + last + step) % last + 1;
-                unsigned target = (row - 1 + last + 1 + step) % (last + 1) + 1;
-                unsigned choice = cursor.Move(previous, next);
-                assert(choice == (target > last ? 1 : target));
-                assert(cursor.selected == (target > last));
-                assert(cursor.highlight == quit);
-                assert(cursor.Move(choice, choice) == choice);
-                assert(cursor.highlight == cursor.selected);
+void BalanceRules() {
+    using namespace ngplus;
+    static_assert(Tier(0) == 0 && Tier(5) == 5 && Tier(6) == 5 && Tier(0x7FFFFFFF) == 5);
+    static_assert(NextCycle(5) == 6 && NextCycle(0x7FFFFFFF) == 0x7FFFFFFF);
+    static_assert(Tier(~0u) == 0 && NextCycle(~0u) == 1);
+    assert(!ScaleEnemy(7, false) && ScaleEnemy(7, true) && ScaleEnemy(52, false));
+    for (unsigned id : {18, 46, 50, 51, 94, 189, 192, 194, 197, 227}) assert(!ScaleEnemy(id, true));
+    for (unsigned level = 1; level <= 99; ++level) {
+        assert(HealthRow(level) >= level && HealthRow(level) <= 99);
+        if (level >= 45) assert(HealthRow(level) == level);
+    }
+    assert(HealthRow(1) == 23 && HealthRow(11) == 28 && HealthRow(44) == 44);
+    constexpr unsigned normalHP[] = {0, 108, 123, 142, 152, 157};
+    constexpr unsigned crazyHP[] = {0, 133, 162, 191, 208, 219};
+    for (unsigned cycle = 1; cycle <= 7; ++cycle) {
+        auto n = Scale(0, cycle), c = Scale(1, cycle), t = Scale(2, cycle);
+        assert(n.hp == t.hp && n.attack == t.attack);
+        assert(c.hp > n.hp && c.attack > n.attack);
+        assert(Health(35, 280, n) == normalHP[Tier(cycle)]);
+        assert(Health(35, 330, c) == crazyHP[Tier(cycle)]);
+        for (unsigned power : {80, 90, 100, 125}) {
+            for (unsigned factor = 1; factor <= 218; ++factor) {
+                assert(Attack(2, power, factor, t) <= Attack(0, power, factor, n));
+                if (factor >= 97) assert(Attack(2, power, factor, t) == Attack(0, power, factor, n));
+                for (unsigned mode = 0; mode < 3; ++mode) {
+                    auto now = Attack(mode, power, factor, Scale(mode, cycle));
+                    auto next = Attack(mode, power, factor, Scale(mode, cycle + 1));
+                    assert(now <= next && (cycle < 5 || now == next));
+                }
             }
         }
-        native_quit::TitleCursor cursor{};
-        assert(cursor.Move(last, 1) == 1 && cursor.selected && !cursor.highlight);
-        assert(cursor.Move(1, last) == last && !cursor.selected && cursor.highlight);
-        assert(cursor.Move(last, last) == last && !cursor.highlight);
+    }
+    assert(Attack(0, 100, 7, Scale(0, 1)) == 55 && Attack(0, 100, 7, Scale(0, 5)) == 70);
+    assert(Attack(1, 100, 18, Scale(1, 1)) == 95 && Attack(1, 100, 18, Scale(1, 5)) == 134);
+    assert(Attack(2, 100, 7, Scale(2, 1)) == 27 && Attack(2, 100, 7, Scale(2, 5)) == 35);
+    // Crazy Armor is the sum of its two separately rounded phases. Dracula
+    // is above the adjustment threshold, even in the first cycle.
+    auto n = Scale(0, 1), c = Scale(1, 5);
+    assert(Health(550, 320, n) + Health(400, 320, n) == 3344);
+    assert(Health(1000, 750, n) == 8250 && Health(1000, 1150, c) == 21850);
+}
+
+void TitleRules() {
+    using namespace native_quit;
+    for (unsigned last : {3u, 4u}) {
+        for (bool unlocked : {false, true}) {
+            struct Row { unsigned index; Extra extra; };
+            std::vector<Row> rows;
+            if (unlocked) rows.push_back({1, Extra::Plus});
+            for (unsigned i = 1; i <= last; ++i) rows.push_back({i, Extra::None});
+            rows.push_back({1, Extra::Quit});
+            for (int i = 0; i < int(rows.size()); ++i) {
+                for (int step : {-1, 0, 1}) {
+                    auto [previous, extra] = rows[i];
+                    TitleCursor cursor{extra};
+                    auto [target, selected] = rows[(i + step + rows.size()) % rows.size()];
+                    unsigned next = (previous - 1 + last + step) % last + 1;
+                    assert(cursor.Move(previous, next, unlocked) == target);
+                    assert(cursor.selected == selected && cursor.highlight == extra);
+                    assert(cursor.Move(target, target, unlocked) == target && cursor.highlight == selected);
+                }
+            }
+        }
+    }
+}
+
+void PickerRules() {
+    using namespace ngplus;
+    for (int from = 0; from < int(kSlots); ++from) {
+        std::vector<uint8_t> data(kSlots * kSlotSize);
+        auto* slots = data.data();
+        auto* source = slots + from * kSlotSize;
+        Put(source, 0, 1);
+        Put(source, kInventory + kCount, 1);
+        Selection pick;
+        int i = from;
+        assert(FirstClear(slots) == -1 && !pick.Choose(slots, i));
+        Put(source, kFlags, 0x2000);
+        assert(FirstClear(slots) == from);
+        for (unsigned mask = 0; mask < 1 << kSlots; ++mask) {
+            for (int j = 0; j < int(kSlots); ++j)
+                if (j != from) Put(slots, j * kSlotSize, (mask >> j) & 1);
+            assert(pick.Choose(slots, i) && i != from && pick.source == from);
+            int free = Empty(slots, from, 1);
+            assert(i == (free < 0 ? (from + 1) % int(kSlots) : free));
+            for (i = 0; i < int(kSlots); ++i) {
+                if (i == from) assert(!pick.Choose(slots, i));
+                else {
+                    assert(pick.Choose(slots, i) && pick.page == Confirm);
+                    assert(pick.yes == !(mask & (1 << i)));
+                    assert(pick.Back(i) && pick.page == Destination && !pick.yes);
+                }
+            }
+            assert(pick.Back(i) && i == from && pick.page == Source && !pick.Back(i));
+        }
     }
 }
 
@@ -172,6 +263,15 @@ void QuitArtRules() {
     assert(Shade(ink, 128) == ink);
     assert(Shade(ink, 64) == 0x9f7e5c2au);
     assert(Shade(ink, 0) == 0x9f000000u);
+    for (int scale : {1, 2, 4}) {
+        auto plus = Compose(kPlus, scale, [](float u, float v, bool extra) {
+            assert(u >= 0 && u < 110 && v >= 0 && v < 24 && !extra);
+            return 0xffffffffu;
+        });
+        assert(!plus.triangles.empty() && plus.width * plus.height < UINT16_MAX);
+        for (auto i : plus.triangles) assert(i < plus.vertices.size());
+        assert(PlusInk(118, 12) && PlusInk(113, 12) && !PlusInk(113, 4));
+    }
     Label label;
     assert(&label.At(4.f) == &label.normal);
     label.large.vertices.push_back({0, 0, ink});
@@ -323,7 +423,9 @@ void MapRules() {
 
 int main() {
     SaveRules();
+    BalanceRules();
     TitleRules();
+    PickerRules();
     QuitArtRules();
     PictureRules();
     MapRules();

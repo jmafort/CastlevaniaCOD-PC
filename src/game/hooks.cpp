@@ -21,6 +21,7 @@
 
 #include "app/app.h"
 #include "common/native_quit.h"
+#include "common/new_game_plus.h"
 #include "common/release.h"
 #include "core/log.h"
 #include "cpu/x86_ops.h"
@@ -610,8 +611,7 @@ bool QualifiedPausePage(const uint8_t* base) {
     }
 }
 
-// A title wrap goes through one extra row. While on it the game still has a valid, one-based
-// selection (New Game). No fake unlock or fifth index ever reaches Sound Select or the demo.
+// The native menu always sees a valid index, including during attract mode.
 static std::atomic<native_quit::TitleCursor> s_title_cursor{};
 
 namespace ngplus { void Press(X86Context& ctx, uint8_t* base); }
@@ -625,7 +625,11 @@ X86_FUNC(CV_HOOK(CV_PAD_PRESSED)) {
     CV_ORIGINAL(CV_PAD_PRESSED)(ctx, base);
     if (caller == CV_PICK(0x340F3B, 0x342ACB)) ngplus::Press(ctx, base);
     if (caller == CV_PICK(0x3240C9, 0x325B79)) {
-        if (s_title_cursor.load().selected && (ctx.eax & 0x110)) native_quit::Ask(true);  // A or Start
+        if (ctx.eax & 0x110) {
+            auto selected = s_title_cursor.load().selected;
+            if (selected == native_quit::Extra::Quit) native_quit::Ask(true);
+            else ngplus::Title(selected == native_quit::Extra::Plus);
+        }
         if (native_quit::Active()) {
             ctx.eax = 0;
             std::memset(base + CV_PICK(0xB2927C, 0xB30BE0), 0, 4);  // suspend the attract-mode timer
@@ -648,10 +652,14 @@ X86_FUNC(CV_HOOK(CV_SET_FLAG)) {
             uint32_t next;
             std::memcpy(&next, base + ctx.esp + 8, 4);
             auto cursor = s_title_cursor.load();
-            uint32_t choice = cursor.Move(ctx.edi, next);
+            uint32_t choice = cursor.Move(ctx.edi, next, ngplus::Unlocked(base));
             s_title_cursor.store(cursor);
             if (choice != next) std::memcpy(base + ctx.esp + 8, &choice, 4);
         } else {
+            // Only the initial choice. Preserve returns from submenus
+            // and attract mode, as well as the player's navigation.
+            if (caller == CV_PICK(0x3235B7, 0x325067))
+                ngplus::Put(base + ctx.esp, 8, 2);  // Continue, even without a save
             s_title_cursor.store({});
         }
     }
@@ -676,8 +684,8 @@ X86_FUNC(CV_HOOK(CV_SET_FLAG)) {
     else LOGR("title: Back and Start held, returning to the title at frame %u", unsigned(d3d::Swaps()));
 }
 
-// The menu and its two highlight sprites use the same 32-unit spacing. Fit a fourth or fifth
-// line between the logo and the copyright. Leave the sprite sheets and all other menus alone.
+// Reflow the labels and both glow sprites together when a completed
+// save or Sound Select adds a row. The copyright stays below the last row.
 #define CV_TITLE_XY CV_PICK(00357B30, 00359AB0)
 X86_EXTERN_FUNC(CV_ORIGINAL(CV_TITLE_XY));
 X86_FUNC(CV_HOOK(CV_TITLE_XY)) {
@@ -693,12 +701,19 @@ X86_FUNC(CV_HOOK(CV_TITLE_XY)) {
         int line = y + offset;
         bool sound = (line & 31) == 4;  // first row at 68 with Sound Select, 76 without
         int row = (line - (sound ? 68 : 76)) / 32;
-        int first = sound ? 50 : 68, spacing = sound ? 30 : 32, count = sound ? 4 : 3;
-        bool quit = s_title_cursor.load().highlight;
-        if (!word && quit) row = count;
+        bool plus = ngplus::Unlocked(base);
+        int count = 4 + int(sound) + int(plus);
+        int first = count == 6 ? 42 : count == 5 ? 50 : 68;
+        int spacing = count == 6 ? 25 : count == 5 ? 30 : 32;
+        auto highlight = s_title_cursor.load().highlight;
+        if (word && row == 0)
+            native_quit::Row(true, first + (count - 1) * spacing, highlight == native_quit::Extra::Quit,
+                             plus ? first : 0, highlight == native_quit::Extra::Plus);
+        if (plus) ++row;
+        if (!word && highlight == native_quit::Extra::Quit) row = count - 1;
+        if (!word && highlight == native_quit::Extra::Plus) row = 0;
         y = first + row * spacing - offset;
         std::memcpy(base + ctx.esp + 12, &y, 4);
-        if (word && row == 0) native_quit::Row(true, first + count * spacing, quit);
     }
     CV_ORIGINAL(CV_TITLE_XY)(ctx, base);
 }

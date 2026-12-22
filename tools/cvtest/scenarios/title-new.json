@@ -1,7 +1,7 @@
 {
  "name": "title-new",
  "after": "title-name.json",
- "note": "A new game from the title by its screens (telemetry ui, src/common/telemetry.cpp UiJson: the game's own page, message and cursors), each page waited for, held two polls, before the one press that leaves it: the title with New Game under the cursor, the name entry (AAA), its question (Yes), the save's question (Yes), the save made, its slot list (the first slot), the save written. The steps other scenarios start from (\"after\": \"title-new.json\"): a slow start or a slow page waits; a page that does not come fails its wait, saying where the game is instead (why: ui).",
+ "note": "A new game from the title by its screens (telemetry ui, src/common/telemetry.cpp UiJson: the game's own page, message and cursors), each page waited for, held two polls, before the one press that leaves it: the title with Continue under the cursor, the name entry (AAA), its question (Yes), the save's question (Yes), the save made, its slot list (the first slot), the save written. The steps other scenarios start from (\"after\": \"title-new.json\"): a slow start or a slow page waits; a page that does not come fails its wait, saying where the game is instead (why: ui).",
  "steps": [
   {
    "press": "0f:a:4f,15f:a:4f,30f:a:4f,45f:start:4f,75f:a:4f",

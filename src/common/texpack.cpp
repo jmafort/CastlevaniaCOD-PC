@@ -733,10 +733,12 @@ public:
             if (!LoadHeading(word->heading, palette)) return;
             auto& label = art::Current(word->title);
             label.large = {};
-            label.normal = art::Compose(*word, 1, [&](float u, float v, bool extra) {
+            auto sample = [&](float u, float v, bool extra) {
                 int at = int(v) * 256 + int(u);
                 return extra ? heading_ink_[heading_[at]] : MenuPixel(palette[idx[at]]);
-            });
+            };
+            label.normal = art::Compose(*word, 1, sample);
+            if (word->title) art::plus_label = {art::Compose(art::kPlus, 1, sample), {}};
         }
     }
 
@@ -745,7 +747,7 @@ public:
         if (word.heading.archive && (heading_hash_ != word.heading.hash || heading_.empty())) return;
         // Use the pack's own mip levels. At small sizes, drawing every texel
         // of the largest picture would make the label sharper than the menu.
-        auto stamp = [&](int detail) {
+        auto stamp = [&](const art::Word& text, int detail) {
             size_t level = 0;
             uint32_t w = r.width, h = r.height;
             while (w >= 512u * detail && h >= 512u * detail && level + 1 < r.levels.size()) {
@@ -754,18 +756,21 @@ public:
                 ++level;
             }
             if (!w || !h || r.levels.empty() || r.levels[level].size() != size_t(w) * h * 4) return art::Stamp{};
-            return art::Compose(word, int(w / 256), [&](float u, float v, bool extra) {
+            return art::Compose(text, int(w / 256), [&](float u, float v, bool extra) {
                 if (extra) return heading_ink_[heading_[int(v) * 256 + int(u)]];
                 size_t at = size_t(v * h / 256) * w + size_t(u * w / 256);
                 auto p = r.levels[level].data() + 4 * at;
                 return p[2] | uint32_t(p[1]) << 8 | uint32_t(p[0]) << 16 | uint32_t(p[3]) << 24;
             });
         };
-        auto& label = art::Current(word.title);
-        auto normal = stamp(2);
-        if (normal.vertices.empty()) return;  // keep the game's own lettering
-        label.normal = std::move(normal);
-        if (label.normal.scale < int(r.width / 256)) label.large = stamp(4);
+        auto update = [&](art::Label& label, const art::Word& text) {
+            auto normal = stamp(text, 2);
+            if (normal.vertices.empty()) return;  // keep the game's own lettering
+            label.normal = std::move(normal);
+            if (label.normal.scale < int(r.width / 256)) label.large = stamp(text, 4);
+        };
+        update(art::Current(word.title), word);
+        if (word.title) update(art::plus_label, art::kPlus);
     }
 
     // the PS2 layout's icons where the pack has none for the button sheet (or is off): the Xbox sheet as the game

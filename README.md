@@ -110,7 +110,7 @@ On top of Pazzi7054's port:
   at its title screen, as a console's reset does. Off by default.
 - **Play time by the clock** - the pause menu's Time counts the real time played at any speed and frame rate (the
   game counted frames), up to 999:59:59 rather than 99:59:59, with its hours shown whole.
-- **[New Game+](#new-game)** carries a completed Hector, Crazy or Trevor save into an empty slot in the same mode.
+- **[New Game+](#new-game)** starts another run from a completed Hector, Crazy or Trevor save in a different slot.
 - **Minimap** shows the current floor and the direction you face in the upper right. Turn it on under Display.
 - **Crazy mode and Trevor from the start** - the name codes `@CRAZY` and `@TREVOR` work without beating the game first.
 - **Keyboard keys of your choice** - every key the keyboard plays with can be changed on the launcher's Controls page,
@@ -768,12 +768,19 @@ in-between images and uses some GPU time. The game still needs to finish each up
 
 ### New Game+
 
-Keep a save made after the ending and leave another slot empty.
+Save after the ending. Once a slot shows **CLEAR**, **New Game+** appears at the top of the title screen.
+The cursor starts on **Continue**, even on a new profile.
 
-1. Choose **New Game** and enter a name. The completed save determines the character and difficulty.
-2. Highlight the completed save. Press **Y** (Triangle on the PS2 layout, **I** on the default keyboard).
-3. Choose an empty slot with the D-pad. Press **A** to start or **B** to cancel. The original slot stays intact.
-   Use **Continue** to load the new slot next time.
+1. Choose **New Game+**. On the **Load** screen, select a completed Hector, Crazy or Trevor save.
+2. Choose a different slot. The game highlights an empty slot first, if one is available. You can also
+   replace another save. The original completed slot is protected.
+3. Check the mode, difficulty and slot numbers. Confirm **Yes** to start. For an overwrite, **No** is
+   selected by default. The new run keeps the completed save's name. Use **Continue** and the new slot
+   to resume it.
+
+Use **A** (Cross on the PlayStation layout, **K** on the default keyboard) to select and **B** (Circle or
+**L**) to go back. To use a different name, choose **New Game**, enter the name, highlight the completed
+save and press **Y** (Triangle or **I**). This shortcut requires an empty destination.
 
 Hector keeps his level, EXP, equipment, inventory, gold, Devil Shards and all Innocent Devils, including those
 with Julia. His party and the selected Devil carry over. When all seven pockets are full, a new story Devil
@@ -783,6 +790,18 @@ selected subweapon, HP, hearts and stat upgrades.
 
 The story, key items, exploration, clock and movement abilities start fresh for that mode. A new cycle qualifies
 for New Game+ again once you finish it and save after the ending.
+
+On the **Load** screen, **NG+1** marks the first replay, **NG+2** the second, and so on. Original runs have no
+cycle marker. A save marked **NG+6** is on its sixth replay, even though difficulty stops increasing at **5/5**.
+
+**Difficulty** appears on the confirmation screen. It rises for five replays, with the biggest increases
+on the second and third. You can keep starting new cycles after **5/5**.
+
+Early enemies get a larger boost to HP and attack to account for the gear you bring back. Normal and
+Trevor share the same progression, with a gentler attack boost for weak enemies in Trevor's campaign.
+Crazy starts from its own enemy stats and scales more steeply. Your equipment and level never change
+the scaling. The Bestiary reflects the current run's HP and keeps the original levels. Enemy defense,
+EXP, drops and Innocent Devil ability points stay the same.
 
 ### Controller
 Supports Xbox, PlayStation and Switch controllers, with hot plugging and rumble.

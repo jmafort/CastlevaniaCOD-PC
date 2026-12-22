@@ -110,8 +110,22 @@ inline uint32_t Tail(float x, float y, bool title, uint32_t background) {
     return 0xff000000u | (0x10101u * grey);
 }
 
+// The first 112 x 24 cell of each title sheet contains the complete
+// localized New Game label. Add only the plus, using the same slant and ink.
+inline constexpr Word kPlus{0, "New Game+", true, {{0, 126, 0}}};
+
+inline uint32_t PlusInk(float u, float v) {
+    float x = std::abs(u - 118.f + (v - 12.f) * .18f);
+    float y = std::abs(v - 12.f);
+    float d = std::max(std::min(x, y) - 1.3f, std::max(x, y) - 5.9f);
+    if (d > 1.f) return 0;
+    unsigned gray = unsigned(std::clamp(0.55f - d, 0.f, 1.f) * (252.f - 3.f * v));
+    return 0xff000000u | (gray * 0x10101u);
+}
+
 template<class Sample>
 Stamp Compose(const Word& word, int detail, Sample sample) {
+    const bool plus = &word == &kPlus;
     int span = 0;
     for (auto cut : word.cuts) span += cut.right - cut.left;
     Stamp out;
@@ -131,13 +145,17 @@ Stamp Compose(const Word& word, int detail, Sample sample) {
             if (cut.heading_width) {
                 v *= 27.f / cut.height;
                 if (v < 0 || v >= 27.f) continue;
-            } else if (v < 1.f || v >= 21.f) continue;
+            } else if (plus ? (v < 0.f || v >= 24.f) : (v < 1.f || v >= 21.f)) continue;
             if (start == 3 && word.text.front() == 'Q' && v > (word.title ? 20.5f : 19.2f)) continue;
             float slant = ((cut.heading_width ? 13.5f : 12.f) - v) * .18f / step;
             int begin = int(std::round((start + slant) * scale));
             for (int i = begin; i < begin + (cut.right - cut.left) * scale; ++i) {
                 float x = (i + .5f) / scale - start;
                 float u = x * step + cut.left;
+                if (plus && u >= 110.f) {
+                    pixels[j * out.width + i] = PlusInk(u, v);
+                    continue;
+                }
                 uint32_t pixel = u >= 0.f && u < 256.f ? sample(u, v + cut.row, cut.heading_width != 0) : 0;
                 ink |= (pixel >> 24) != 0;
                 pixels[j * out.width + i] = pixel;
@@ -181,7 +199,7 @@ struct Label {
         return sy > 2.6f && !large.vertices.empty() ? large : normal;
     }
 };
-inline Label title_label, pause_label;
+inline Label title_label, pause_label, plus_label;
 inline Label& Current(bool title) { return title ? title_label : pause_label; }
 
 }  // namespace native_quit::art

@@ -7,24 +7,35 @@ namespace input { struct Pad; }
 // The retail menu owns the cursor and animates the highlight. The port supplies the translated
 // label and consumes input while the confirmation is up.
 namespace native_quit {
-// The title takes a copy of its row before handling input. Keep Quit on that
-// same schedule for drawing, even though input already targets the next row.
-// The game itself always sees a valid one-based index (1 while on Quit).
+// Both extra rows use the native New Game index. Its accept action is
+// intercepted for Quit and starts a fresh run with the Load picker for Plus.
+// The title draws the previous choice for one frame after each move.
+enum class Extra : uint8_t { None, Plus, Quit };
 struct TitleCursor {
-    bool selected = false;
-    bool highlight = false;
+    Extra selected = Extra::None;
+    Extra highlight = Extra::None;
 
-    uint32_t Move(uint32_t previous, uint32_t next) {
+    uint32_t Move(uint32_t previous, uint32_t next, bool unlocked) {
         highlight = selected;
         if (previous == next) return next;
-        if (selected) {
-            selected = false;
-            return next == 2 ? 1 : next;  // Down to New Game, Up to Options or Sound Select
-        }
-        if ((previous == 1 && next >= 3) || (previous >= 3 && next == 1)) {
-            selected = true;
+        selected = Extra::None;
+        // Up from the first native row and Down from the last both
+        // cross the extra rows. In display order the wrap is now
+        // Options (or Sound Select), Quit, [New Game+], New Game.
+        if (highlight == Extra::Quit) {
+            if (next != 2) return next;  // Up to the last native row
+            if (unlocked) selected = Extra::Plus;
             return 1;
         }
+        if (highlight == Extra::Plus) {
+            if (next != 2) selected = Extra::Quit;
+            return 1;
+        }
+        if (previous == 1 && next >= 3) {
+            selected = unlocked ? Extra::Plus : Extra::Quit;
+            return 1;
+        }
+        if (previous >= 3 && next == 1) selected = Extra::Quit;
         return next;
     }
 };
@@ -41,7 +52,7 @@ constexpr uint32_t Shade(uint32_t color, uint8_t light) {
     return (color & 0xff000000u) | (rb & 0x00ff00ffu) | (g & 0x0000ff00u);
 }
 
-void Row(bool title, int y, bool selected);
+void Row(bool title, int y, bool selected, int plusY = 0, bool plusSelected = false);
 void Ask(bool title);
 void Cancel();
 bool Active();
