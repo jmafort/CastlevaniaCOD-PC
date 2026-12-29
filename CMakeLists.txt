@@ -59,6 +59,12 @@ if(EXISTS ${CMAKE_CURRENT_SOURCE_DIR}/assets/eu/default.xbe)
     list(APPEND CV_RELEASES CastlevaniaEU)
 endif()
 xbe_releases(${CMAKE_CURRENT_BINARY_DIR}/releases.cpp ${CV_RELEASES})
+# Discord Rich Presence (src/common/presence.cpp): the application the status shows as, from Discord's developer
+# portal, with its picture uploaded there as the art asset "icon". Empty: only for a player whose settings file has a
+# discord_application_id
+set(CV_DISCORD_APP_ID "" CACHE STRING "Discord application ID for the status on a player's profile")
+set_source_files_properties(src/common/presence.cpp src/launcher/launcher.cpp PROPERTIES COMPILE_DEFINITIONS
+                            "CV_DISCORD_APP_ID=\"${CV_DISCORD_APP_ID}\"")
 # Linux: movies.cpp's video decoding, FFmpeg's (libavformat, libavcodec, swscale), built beside this or installed; a
 # release carries its libraries (an LGPL build, tools/linux/release.sh)
 if(NOT WIN32)

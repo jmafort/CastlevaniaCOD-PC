@@ -739,6 +739,15 @@ in-between images and uses some GPU time. The game still needs to finish each up
 - **FPS Counter** - Optional, in the corner.
 - **Pause on Focus Loss** - The game stops while another window is in front (on by default), and so does its sound,
   the looped ones too (the first courtyard's fountain).
+- **Discord Status** - Your Discord profile shows the area you are in, your level, Crazy or Trevor mode, whether the
+  game is paused and how long you have played, while the Discord app runs on the same PC (on by default; the
+  launcher's or the settings menu's Game page turns it off at once; `discord_presence = false`). It is the same for
+  the USA and European releases, in English, on Windows and Linux (Discord's own package, its Flatpak or its Snap).
+  The game talks to the Discord app alone, never the network, and sends no name, save or file. It shows as a Discord
+  application, whose ID a build is given (`-DCV_DISCORD_APP_ID=<ID>`, its picture the art asset named `icon`); a
+  build without one connects to nothing and has no switch for it, unless `castlevania.toml` names an application of
+  your own from [Discord's developer portal](https://discord.com/developers/applications):
+  `discord_application_id = "<ID>"`, and if you like `discord_image = "<an art asset's name or an https address>"`.
 - **Volume** - The whole sound (`volume`), the music (`music_volume`: the music and the movies' sound) and the sound
   effects (`effects_volume`: everything else, the voices of the story scenes too), each 0 to 200% of the game's own
   mix, 100 by default: the launcher's or the settings menu's Game page. Over 100% the loudest moments can clip.

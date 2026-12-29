@@ -1,0 +1,28 @@
+{
+  "name": "presence",
+  "after": "newgame.json",
+  "settings": {"discord_application_id": "12345678901234567", "launcher_language": "en"},
+  "note": "Discord Rich Presence (src/common/presence.cpp) as the game's state reads: the first area and level, the pause menu, other areas by warps, one with no name, and its switch in the settings menu. No Discord: a game a test drives connects only to CV_PRESENCE_PIPE, which presence_test.py plays this with.",
+  "steps": [
+    {"until": "presence.state == 'Lv 1'", "timeout": 20, "poll": "30f:wait",
+     "expect": ["presence.on", "presence.details == 'Abandoned Castle'", "player.level == 1"]},
+    {"press": "0f:start:5f,10f:wait:20f", "note": "the pause menu"},
+    {"until": "menu and presence.state == 'Lv 1 | Paused'", "timeout": 20, "poll": "30f:wait",
+     "expect": ["presence.details == 'Abandoned Castle'"]},
+    {"press": "0f:b:5f,10f:wait:20f"},
+    {"until": "not menu and presence.state == 'Lv 1'", "timeout": 20, "poll": "30f:wait"},
+    {"press": "0:warp=6.1,10f:wait:20f"},
+    {"until": "map == 6 and player.active and presence.details == \"Dracula's Castle\"", "timeout": 40, "poll": "30f:wait"},
+    {"press": "0:warp=11.1,10f:wait:20f"},
+    {"until": "map == 11 and player.active and presence.details == 'Cordova Town'", "timeout": 40, "poll": "30f:wait"},
+    {"press": "0:warp=5.1.2,10f:wait:20f"},
+    {"until": "map == 5 and player.active and presence.details == 'Abandoned Castle'", "timeout": 40, "poll": "30f:wait"},
+    {"press": "0f:l3+r3:5f,10f:wait:20f", "expect": ["settings_menu"]},
+    {"click": "tab.Game", "press": "0f:wait:10f", "shot": "switch", "expect": ["'discord' in menu_controls"]},
+    {"click": "discord", "press": "0f:wait:120f",
+     "expect": ["saved.discord_presence == False", "not presence.on", "presence.sent == ['', '']"]},
+    {"click": "discord", "press": "0f:wait:10f",
+     "expect": ["saved.discord_presence == True", "presence.on", "saved.discord_application_id == '12345678901234567'"]},
+    {"click": "Close", "press": "0f:wait:180f", "expect": ["not settings_menu"]}
+  ]
+}

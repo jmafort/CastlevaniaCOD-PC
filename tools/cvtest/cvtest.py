@@ -2524,7 +2524,7 @@ HOME_POS = (-5000, -4900)
 # what a session puts back after a part changed it, where cvtest's DEFAULT_SETTINGS leaves it to the game: the game's
 # own values (the SDK's app::Settings, src/common/menu.cpp's Defaults)
 GAME_DEFAULTS = {"render_percent": 100, "anisotropic_filtering": 0, "vsync": True, "fps_cap": 60, "widescreen": True,
-                 "fps_counter": False, "lament_save": False, "ps2_stick": True, "invert_camera_x": False,
+                 "fps_counter": False, "discord_presence": True, "lament_save": False, "ps2_stick": True, "invert_camera_x": False,
                  "invert_camera_y": False, "fov": 100, "draw_distance": 100, "fog_distance": 100, "hud_edges": True,
                  "minimap": False, "widescreen_aspect": 169, "menu_spread": True, "hd_movies": True, "movie_view": 1, "surface_depth": 0,
                  "antialiasing": 0, "upscaling": 0, "sharpening": 30, "ambient_occlusion": 0, "sprint": 0,

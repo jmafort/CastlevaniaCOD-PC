@@ -10,6 +10,7 @@
 #include "common/native_quit.h"
 #include "common/new_game_plus.h"
 #include "common/picture.h"
+#include "common/presence_rules.h"
 #include "common/quit_art.h"
 
 namespace {
@@ -419,6 +420,82 @@ void MapRules() {
     assert(Model(dar, 17).empty());
 }
 
+void PresenceRules() {
+    using namespace presence;
+    // what a state reads as; a map without a name still reads as play
+    auto play = [](int map, int level, uint32_t mode, bool paused) {
+        return Describe({State::kPlay, map, level, mode, paused});
+    };
+    assert((Describe({State::kTitle}) == Activity{"Title screen", ""}));
+    assert(Describe({}).details.empty());
+    assert((play(5, 3, 0, false) == Activity{"Abandoned Castle", "Lv 3"}));
+    assert((play(6, 99, 1, true) == Activity{"Dracula's Castle (Crazy)", "Lv 99 | Paused"}));
+    assert((play(13, 1, 2, true) == Activity{"Baljhet Mountains (Trevor)", "Paused"}));
+    assert((play(2, 0, 0, false) == Activity{"Garibaldi Temple", ""}));
+    assert(play(5, 100, 0, false).state.empty() && play(5, -1, 0, false).state.empty());
+    for (int map = -128; map < 128; ++map) {
+        const bool named = (map >= 2 && map <= 6) || (map >= 8 && map <= 11) || map == 13;
+        assert(!!AreaName(map) == named);
+        assert(play(map, 1, 0, false).details == (named ? AreaName(map) : "Exploring"));
+    }
+
+    assert(!ValidAppId(AppId("", "")));
+    assert(ValidAppId(AppId("", "12345678901234567")));
+    assert(ValidAppId(AppId("12345678901234567", "")));
+    assert(!ValidAppId(AppId("invalid", "12345678901234567")));
+    assert(HasEvent(R"({"evt":"READY"})", "READY"));
+    assert(HasEvent("{\"evt\" :\n \"READY\"}", "READY"));
+    assert(!HasEvent(R"({"evt":null})", "READY"));
+    assert(!HasEvent(R"({"evt":"READY_AGAIN"})", "READY"));
+    assert(!HasEvent(R"({"evt":"READY)", "READY"));
+    assert(ValidAppId("12345678901234567") && ValidAppId("12345678901234567890"));
+    for (const char* bad : {"", "1234567890123456", "123456789012345678901", "1234567890123456x", "12345678901234567 "})
+        assert(!ValidAppId(bad));
+    assert(Quote("a\"b\\c\n") == "\"a\\\"b\\\\c \"");
+
+    // messages, as they may arrive: in pieces, several at once, or none of Discord's
+    int32_t op = 0;
+    std::string body, in, two = Message(kFrame, "{}") + Message(kPing, "");
+    for (size_t i = 0; i < 10; ++i) {
+        assert(Take(in, op, body) == Took::kNone);
+        in += two[i];
+    }
+    assert(Take(in, op, body) == Took::kOne && op == kFrame && body == "{}" && in.empty());
+    in = two;
+    assert(Take(in, op, body) == Took::kOne && op == kFrame);
+    assert(Take(in, op, body) == Took::kOne && op == kPing && body.empty() && in.empty());
+    for (int32_t size : {-1, kMaxBody + 1, std::numeric_limits<int32_t>::max()}) {
+        in = Message(kFrame, "{}");
+        std::memcpy(&in[4], &size, 4);
+        assert(Take(in, op, body) == Took::kBad);
+    }
+    in = Hello("12345678901234567");
+    assert(Take(in, op, body) == Took::kOne && op == kHandshake && body == "{\"v\":1,\"client_id\":\"12345678901234567\"}");
+    in = Set({"Aiolon Ruins", ""}, "icon", 1700000000, 42, 7);
+    assert(Take(in, op, body) == Took::kOne && op == kFrame);
+    assert(body == "{\"cmd\":\"SET_ACTIVITY\",\"nonce\":\"7\",\"args\":{\"pid\":42,\"activity\":{\"details\":"
+                   "\"Aiolon Ruins\",\"timestamps\":{\"start\":1700000000},\"assets\":{\"large_image\":\"icon\","
+                   "\"large_text\":\"Unofficial fan-made PC port\"}}}}");
+
+    // at most one update in 15 seconds, the last of quick changes always sent, a new connection told again
+    Schedule s;
+    const Activity a{"Aiolon Ruins", "Lv 9"}, b{"Aiolon Ruins", "Lv 9 | Paused"};
+    assert(!s.Due({}, 0) && s.Due(a, 0));
+    s.Sent(a, 0);
+    assert(!s.Due(a, 60000) && !s.Due(b, 14999) && s.Due(b, 15000));
+    s.Reset();
+    assert(s.Due(a, 1));
+
+    // Linux: the first folder set, then the Flatpak's and the Snap's in it
+    auto paths = SocketPaths([](const char* n) -> const char* {
+        return std::strcmp(n, "XDG_RUNTIME_DIR") == 0 ? "/run/user/1000/" : "/elsewhere";
+    });
+    assert(paths.size() == 30 && paths[0] == "/run/user/1000/discord-ipc-0" && paths[9] == "/run/user/1000/discord-ipc-9");
+    assert(paths[10] == "/run/user/1000/app/com.discordapp.Discord/discord-ipc-0");
+    assert(paths[20] == "/run/user/1000/snap.discord/discord-ipc-0");
+    assert(SocketPaths([](const char*) -> const char* { return nullptr; })[0] == "/tmp/discord-ipc-0");
+}
+
 }  // namespace
 
 int main() {
@@ -429,5 +506,6 @@ int main() {
     QuitArtRules();
     PictureRules();
     MapRules();
-    std::puts("New Game+, title cursor, Quit artwork, picture and minimap rules passed");
+    PresenceRules();
+    std::puts("New Game+, title cursor, Quit artwork, picture, minimap and Discord status rules passed");
 }

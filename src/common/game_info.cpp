@@ -27,6 +27,9 @@ void MenuUi(double fps);                      // menu.cpp
 void MenuLanguage(const std::string& code);   // menu.cpp: the menu's words in the launcher's language
 extern bool g_fps_counter;                    // menu.cpp
 extern bool g_pause_on_focus_loss;            // menu.cpp
+extern bool g_discord_presence;               // presence.cpp
+extern std::string g_discord_application_id;  // presence.cpp: in place of the build's, empty for that
+extern std::string g_discord_image;           // presence.cpp: the picture, empty for the application's "icon"
 extern uint32_t g_menu_key;                   // menu.cpp
 extern bool g_launcher_keep_open;             // menu.cpp
 extern bool g_texture_pack;                   // texpack.cpp
@@ -94,6 +97,8 @@ uint32_t g_settings_version = 0;
 void SettingsLoad(const void* table) {
     const toml::table& t = *static_cast<const toml::table*>(table);
     g_translation = t["translation"].value_or(std::string());
+    g_discord_application_id = t["discord_application_id"].value_or(std::string());
+    g_discord_image = t["discord_image"].value_or(std::string());
     MenuLanguage(t["launcher_language"].value_or(std::string("en")));
     // the keyboard's keys the launcher changed: key_<name> = [first, second] (common/keys.h)
     for (auto&& [key, value] : t)
@@ -141,6 +146,7 @@ const app::GameInfo app::kGame = {
     .releases = {kReleases, kReleases + kReleaseCount},  // the other region's xbe starts its executable instead
     .options = {{"fps_counter", &g_fps_counter, nullptr},  // game settings kept in the settings file
                 {"pause_on_focus_loss", &g_pause_on_focus_loss, nullptr},
+                {"discord_presence", &g_discord_presence, nullptr},
                 {"volume", nullptr, &g_volume},
                 {"music_volume", nullptr, &g_music_volume},
                 {"effects_volume", nullptr, &g_effects_volume},

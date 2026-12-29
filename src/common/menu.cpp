@@ -57,6 +57,9 @@ void KeysLoad(const std::string& setting, const std::string& value);  // keyboar
 // game settings beside the runtime's, in the settings file (game_info.cpp lists them)
 bool g_fps_counter = false;
 bool g_pause_on_focus_loss = true;
+extern bool g_discord_presence;  // presence.cpp
+void PresenceFrame();            // presence.cpp: pass on the switch and sample at most once a second
+bool PresenceAvailable();        // presence.cpp: there is a Discord application to show it as
 uint32_t g_menu_key = VK_F10;  // virtual key that opens the menu
 bool g_launcher_keep_open = false;  // the launcher's, kept when the game writes the file
 bool g_lament_save = false;  // as with a Lament of Innocence save on the PS2's memory card (hooks.cpp)
@@ -928,6 +931,11 @@ void GameTab(bool& save) {
     save |= Check("##fpsc", &g_fps_counter);
     Row(T("Pause on focus loss"), T("Stops the game while another window is in front."));
     save |= Check("##pause", &g_pause_on_focus_loss);
+    if (PresenceAvailable()) {
+        Row(T("Discord status"), T("Shows the area you are in, your level and your time played on your Discord "
+                                   "profile, while the Discord app runs on this PC."));
+        save |= Check("##discord", &g_discord_presence);
+    }
     ImGui::EndTable();
     if (Section(T("SOUND"), "sound")) {
         auto percent = [](const char* id, uint32_t& v) {
@@ -1153,6 +1161,7 @@ void Defaults() {
     s = d;
     g_fps_counter = false;
     g_pause_on_focus_loss = true;
+    g_discord_presence = true;
     g_button_layout = 0;
     g_lament_save = false;
     g_devil_chart_progress = false;
@@ -1919,6 +1928,7 @@ void MenuToRenderer() {
 
 void MenuUi(double fps) {
     SettingsWatch();
+    PresenceFrame();
     MenuToRenderer();
     if (!g_scaled) return;
     PollKeys();

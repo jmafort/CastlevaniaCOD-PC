@@ -393,7 +393,8 @@ def navigation(build):
         return 2
     root, pkg, env, _ = installed
     shutil.copy2(build / ("CastlevaniaLauncherTest" + EXE), pkg / ("CastlevaniaLauncher" + EXE))
-    set_settings(pkg, launcher_language="en", display_mode="windowed", volume=100)
+    set_settings(pkg, launcher_language="en", display_mode="windowed", volume=100,
+                 discord_application_id="12345678901234567")
     la = Launcher(pkg, env, root, ["--page", "files"], {"CV_TEST_PAD": "1"})
     req = Path(str(la.state) + ".pad")
     tmp = Path(str(req) + ".tmp")
@@ -438,7 +439,12 @@ def navigation(build):
         check("volume back to 100", lambda: settings(pkg).get("volume") == 100)
         press("RightArrow", "volume")
         check("fine adjustment", lambda: settings(pkg).get("volume") == 101)
-        for control in ("music", "effects", "fps", "pause", "lament", "devil_chart_progress"):
+        for control in ("music", "effects", "fps", "pause", "discord"):
+            press("GamepadDpadDown", control)
+        press("GamepadFaceDown", "discord")
+        check("Discord off, custom ID kept", lambda: settings(pkg).get("discord_presence") is False and
+              settings(pkg).get("discord_application_id") == "12345678901234567")
+        for control in ("lament", "devil_chart_progress"):
             press("GamepadDpadDown", control)
         press("Escape", "page.5")
         press("GamepadL1", "page.4")

@@ -239,12 +239,13 @@ SESSIONS = {
 AREAS = ("boot", "saves", "camera", "lockon", "widescreen", "hud", "map", "view", "texpack", "buttons", "movies",
          "subtitles", "audio", "text-pc", "language", "translation", "names-codes", "combat", "devils", "speed",
          "input-pad", "input-keys-mouse", "settings-menu", "settings-file", "render-aa-upscale", "render-rt",
-         "shadows", "shader-cache", "adapters", "display", "launcher", "install-update", "discs", "runner")
+         "shadows", "shader-cache", "adapters", "display", "launcher", "install-update", "discs", "runner",
+         "presence")
 AREAS_BY_SCENARIO = {
     # the return to the title's rows (title-*): saves only where saving or loading is what the test is about (the core
     # case's Load, a write held, the load page, the save point, the fixtures compared, a new game's save, the save
     # slots' words); elsewhere the Load after a return is the same Load as theirs and the row is input-pad's and boot's
-    "newgame": ("boot", "movies", "audio"), "newgame-timed": ("boot", "movies", "audio"), "warp": ("boot",),
+    "newgame": ("boot", "movies", "audio"), "newgame-timed": ("boot", "movies", "audio"), "warp": ("boot",), "presence": ("presence", "settings-menu"),
     "rooms": ("boot", "view"),
     "bot": ("combat",), "route": ("boot", "combat"), "first-save": ("saves", "combat"),
     "keep-save": ("saves",), "load-save": ("saves",), "slot-layout": ("saves", "hud", "widescreen"),
@@ -379,6 +380,8 @@ RENDER = ("render-aa-upscale", "render-rt", "shadows", "shader-cache", "adapters
 GAME_HOOKS = ("translation", "text-pc", "camera", "view", "input-pad", "saves", "devils", "names-codes", "combat",
               "speed")
 PATH_AREAS = {
+    "src/common/presence.cpp": ("presence",), "src/common/presence_rules.h": ("presence",),
+    "tools/cvtest/presence_test.py": ("presence",),
     "src/common/bot.cpp": ("combat", "runner"), "src/common/game_info.cpp": ("language", "settings-file", "boot"),
     "src/common/icon.cpp": ("boot", "launcher"),
     "src/common/shader_warmup.cpp": ("boot", "shader-cache"),
@@ -715,6 +718,11 @@ def tests():
         scenario("newgame-timed"),
         scenario("newgame-timed", *eu, test="newgame-timed-eu"),
         scenario("warp"),
+        # the status on Discord, a stand-in for its app played with (never one that runs on this PC)
+        {"name": "presence", "cmd": [str(HERE / "presence_test.py")], "scenario":
+         str(HERE / "scenarios" / "presence.json"), "needs": []},
+        {"name": "presence-eu", "cmd": [str(HERE / "presence_test.py"), *eu], "scenario":
+         str(HERE / "scenarios" / "presence.json"), "needs": ["eu"]},
         scenario("rooms", quick=True),
         scenario("rooms", *eu, test="rooms-eu"),
         scenario("bot"),

@@ -77,6 +77,7 @@ void TexturePackInit();   // texpack.cpp
 void MoviesInit();        // movies.cpp
 void PcTextInit();        // pc_text.cpp
 void TranslationInit();   // translation.cpp
+void PresenceInit();      // presence.cpp
 void TestsInit();         // keyboard.cpp: whether a test drives this game, decided once
 
 // GameInfo::init: settings loaded, nothing of the game touched yet
@@ -91,4 +92,5 @@ void GameInit() {
     PcTextInit();
     TranslationInit();
     WidescreenInit();
+    PresenceInit();
 }

@@ -10,7 +10,7 @@
 //                        [h+0x146+i*2] is 2 and u8 [h+0xEE] has both bits of 0x18
 //   position, facing     record 0xB4129C + u32 [h] * 0x1210: float3 at +0x10 and the yaw in radians at +0x2C, what
 //                        the game's getters sub_00334640 and sub_00334510 return
-//   Hector               int32 attributes at 0xB2CCC0 + n * 4: 3 EXP, 5 max HP, 6 HP, 31 max MP, 32 MP; gold 0xB35204
+//   Hector               int32 attributes at 0xB2CCC0 + n * 4: 2 level, 3 EXP, 5 max HP, 6 HP, 31 max MP, 32 MP; gold 0xB35204
 //   camera               view u32 0xC36B74: angles float3 +0x20, target +0x30, position +0x40. The title, the map
 //                        screen and debug views run callback 0x345020 or 0x4E7D0, at [u32 0xC36B70] + 0x1D0 (USA)
 //   menus                u32 0xB25518 is not 0 while the pause or inventory menu is up; a modal box sets bit 16 of the
@@ -49,6 +49,7 @@
 #include "app/app.h"
 #include "audio/audio.h"
 #include "common/new_game_plus.h"
+#include "common/presence_rules.h"
 #include "common/release.h"
 #include "core/input.h"
 #include "core/log.h"
@@ -170,7 +171,8 @@ void Player(Json& j) {
     };
     constexpr uint32_t a = cv::kAttributes;
     static const Stat kStats[] = {{"hp", a + 6 * 4},     {"hp_max", a + 5 * 4}, {"mp", a + 32 * 4},
-                                  {"mp_max", a + 31 * 4}, {"exp", a + 3 * 4},   {"gold", cv::kGold}};
+                                  {"mp_max", a + 31 * 4}, {"exp", a + 3 * 4},   {"gold", cv::kGold},
+                                  {"level", a + 2 * 4}};
     for (const Stat& s : kStats) {
         int32_t v;
         if (Read(s.va, v)) j.Int(s.name, v);
@@ -220,6 +222,7 @@ std::string BoomJson();  // game/camera.cpp
 std::string TexturePackJson();  // texpack.cpp
 std::string MoviesJson();       // movies.cpp
 std::string PcTextJson();       // pc_text.cpp
+std::string PresenceJson();     // presence.cpp
 std::string TranslationJson();  // translation.cpp
 bool SprintOn();                // keyboard.cpp
 extern uint32_t g_sprint;       // keyboard.cpp
@@ -537,6 +540,28 @@ static std::string UiJson() {
     return std::string(b) + text + "\"}";
 }
 
+// for Discord (presence.cpp): the title, else Hector or Trevor in play; nothing while a story scene or a room loads, as
+// the map changes before he is there
+presence::State PresenceState() {
+    presence::State s;
+    uint32_t kind = 0, h = 0, menu = 0;
+    int8_t map = 0;
+    int32_t level = 0;
+    if (!mem::Base()) return s;
+    if (Read(ui_state::kKind, kind) && kind == 0) {
+        s.kind = presence::State::kTitle;
+        return s;
+    }
+    if ((SceneWord() & 0x28000) || !IsPlayerActive(h) || !Read(cv::kMapRoom, map) || !Read(cv::kGameInfo, s.mode) ||
+        !Read(cv::kAttributes + 2 * 4, level) || !Read(cv::kMenu, menu))
+        return s;
+    s.kind = presence::State::kPlay;
+    s.map = map;
+    s.level = level;
+    s.paused = menu != 0;
+    return s;
+}
+
 std::string PadJson();  // the pad as the game last got it, below
 
 std::string GameStateJson() {
@@ -637,6 +662,7 @@ std::string GameStateJson() {
     // (translation.cpp, CV_TEXT_PIN)
     out += ",\"pctext\":" + PcTextJson();
     out += ",\"translation\":" + TranslationJson();
+    out += ",\"presence\":" + PresenceJson();
     // what the renderer runs: anti-aliasing's kind (0 none) and the 3D's size drawn and output; frame generation's
     // kind, whether it generates, the frames reaching the screen and the game's own a second; HDR
     {

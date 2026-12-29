@@ -88,6 +88,7 @@ extern char** environ;
 #include "../common/crest.h"
 #include "../common/keys.h"
 #include "../common/marks.h"
+#include "../common/presence_rules.h"
 #include "../common/settings_version.h"
 #include "../common/translation_packs.h"
 #include "../common/words.h"
@@ -4652,6 +4653,8 @@ struct Settings {
     uint32_t widescreen_aspect = 169;  // 169 (16:9), 1610 (16:10), 219 (21:9), 329 (32:9) or kWideAuto (the screen's)
     bool fps_counter = false;
     bool pause_on_focus_loss = true;
+    bool discord_presence = true;  // the status on the player's Discord profile (presence.cpp)
+    bool discord_available = false;  // the effective application ID is valid
     uint32_t menu_key = VK_F10;
     KeyMap keys = DefaultKeys();   // the keyboard's two keys of each input (common/keys.h: key_<name>), 0 none
     bool keep_open = false;        // the launcher's own
@@ -4742,6 +4745,9 @@ struct Settings {
         widescreen_aspect = WideAspectSetting(rest["widescreen_aspect"].value_or(int64_t(widescreen_aspect)));
         fps_counter = rest["fps_counter"].value_or(fps_counter);
         pause_on_focus_loss = rest["pause_on_focus_loss"].value_or(pause_on_focus_loss);
+        discord_presence = rest["discord_presence"].value_or(discord_presence);
+        discord_available = presence::ValidAppId(
+            presence::AppId(rest["discord_application_id"].value_or(std::string()), CV_DISCORD_APP_ID));
         menu_key = rest["menu_key"].value_or(menu_key);
         for (int i = 0; i < cv::kKeyInputCount; i++)
             if (const toml::array* a = rest[std::string("key_") + cv::kKeyInputs[i].name].as_array())
@@ -4837,6 +4843,7 @@ struct Settings {
         rest.insert_or_assign("widescreen_aspect", int64_t(widescreen_aspect));
         rest.insert_or_assign("fps_counter", fps_counter);
         rest.insert_or_assign("pause_on_focus_loss", pause_on_focus_loss);
+        rest.insert_or_assign("discord_presence", discord_presence);
         rest.insert_or_assign("menu_key", int64_t(menu_key));
         // the keyboard's keys changed from their defaults; those at them not written, so a later release's reach them
         for (int i = 0; i < cv::kKeyInputCount; i++) {
@@ -4934,6 +4941,7 @@ struct Settings {
         d.problem = problem;
         d.problem_line = problem_line;
         d.keep_open = keep_open;
+        d.discord_available = discord_available;
         d.language = language;
         d.game_language = game_language;
         d.release = release;  // which game, not how it plays
@@ -6310,6 +6318,7 @@ private:
         return s.display_mode + "|" + std::to_string(s.width) + "x" + std::to_string(s.height) + "|" +
                std::to_string(s.render_percent) + "|" + std::to_string(s.aniso) + "|" + std::to_string(s.vsync) +
                std::to_string(s.widescreen) + std::to_string(s.widescreen_aspect) + std::to_string(s.fps_counter) + std::to_string(s.pause_on_focus_loss) +
+               std::to_string(s.discord_presence) +
                std::to_string(s.keep_open) + "|" + std::to_string(s.menu_key) + "|" + std::to_string(s.texture_pack) +
                std::to_string(s.texture_pack_size) + std::to_string(s.texture_pack_materials) + "|" +
                std::to_string(s.button_layout) +
@@ -7428,6 +7437,13 @@ private:
         BeginSetting(T("Pause on focus loss"), T("Stops the game while another window is in front."));
         ToggleRight("pause", settings_.pause_on_focus_loss);
         EndSetting();
+        // only with a Discord application to show it as: the build's, or the settings file's
+        if (settings_.discord_available) {
+            BeginSetting(T("Discord status"), T("Shows the area you are in, your level and your time played on your "
+                                                "Discord profile, while the Discord app runs on this PC."));
+            ToggleRight("discord", settings_.discord_presence);
+            EndSetting();
+        }
         BeginSetting(T("Lament of Innocence save"), T("As the PS2 game with a Lament of Innocence save on the memory "
                                                       "card: a Moai at the far end of the room behind the first "
                                                       "courtyard, beside the potion, for the item list."));
