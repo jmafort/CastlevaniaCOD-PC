@@ -5098,9 +5098,8 @@ enum : uint32_t {
 };
 const ImWchar kIconRanges[] = {0xE002, 0xE002, 0xE019, 0xE019, 0xE5CA, 0xE5CA, 0xE5D0, 0xE5D1, 0xE894, 0xE894, 0};
 #endif
-// the letters of the launcher's languages: Latin with the accents of Portuguese, Spanish and Italian, Cyrillic, and
-// dashes, quotes and the ellipsis
-const ImWchar kTextRanges[] = {0x0020, 0x00FF, 0x0400, 0x045F, 0x2013, 0x2026, 0};
+// Include the French ligatures Œ and œ alongside Latin-1, Cyrillic and punctuation.
+const ImWchar kTextRanges[] = {0x0020, 0x00FF, 0x0152, 0x0153, 0x0400, 0x045F, 0x2013, 0x2026, 0};
 
 std::string Icon(uint32_t cp) {
     char s[5] = {};
