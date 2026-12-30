@@ -109,6 +109,8 @@ void TexturePackDrawn(uint32_t data, bool world);  // texpack.cpp: a draw bound 
 void MoviesFrame(uint64_t presents);
 uint64_t MoviesReplace(const gpu::TextureDesc& d, const uint8_t* guest);
 bool MoviesGuestPicture(const gpu::TextureDesc& d);
+bool MoviesPlaying();
+bool MenuOpen();
 bool MoviesBrighten(const gpu::TextureDesc& d);  // the movie's frame, drawn twice as bright (issue 22)
 bool MoviesOwn(uint64_t id);
 std::shared_ptr<const gpu::Replacement> MoviesReplaced(uint64_t id);
@@ -616,6 +618,7 @@ public:
 
     // the stage about to be bound, for Sampled (the backend asks Sample and then Sampled for each)
     void Sample(uint32_t, bool, int stage, uint64_t&, float&, bool&) override { stage_ = stage; }
+    bool KeepFrame() const override { return MoviesPlaying() || MenuOpen(); }
     bool GuestPicture(const gpu::TextureDesc& d) override { return MoviesGuestPicture(d); }
 
     void Sampled(const gpu::TextureDesc& d, const gpu::Target* t, uint8_t, gpu::TexInfo& info) override {

@@ -3,8 +3,8 @@
 // (Windows) or socket (Linux); no library of Discord's, nothing over the network, no name, save or path.
 //
 // discord_presence (on by default; the launcher's Game page, the settings menu) turns it off, at once: closing the
-// connection is what clears a profile. It needs a Discord application's ID: the build's (CMake's CV_DISCORD_APP_ID,
-// empty here) or the settings file's discord_application_id. Without one, nothing connects. The picture is that
+// connection is what clears a profile. It needs a Discord application's ID: the build's (CV_DISCORD_APP_ID) or
+// the settings file's discord_application_id. Without one, nothing connects. The picture is that
 // application's art asset "icon", or discord_image, another's name or an https address.
 //
 // The UI reads the state (MenuUi, once a second); a thread of its own talks to Discord, so a Discord

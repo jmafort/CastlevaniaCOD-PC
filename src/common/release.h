@@ -40,7 +40,11 @@
 #define CV_FAR_Z CV_PICK(00012B90, 00012B20)            // its far plane set
 #define CV_PLAY_TIME CV_PICK(002F7250, 002F8A00)        // the play time's tick, each frame played (hooks.cpp)
 #define CV_TEXT CV_PICK(003681B0, 0036A1C0)             // a text by its ID from the string table (hooks.cpp, translation)
-#define CV_MENU_NUMBER CV_PICK(0030F960, 00311170)      // a number drawn in the pause menu (hooks.cpp, the hours)
+#define CV_ADD_STAT CV_PICK(00336070, 00337BF0)         // add a delta to a stat in an inventory
+#define CV_ADD_LIVE CV_PICK(00336680, 00338200)         // cdecl wrapper for the live inventory
+#define CV_MENU_SPRITE CV_PICK(0030F840, 00311050)     // pause menu sprites including the HP separator
+#define CV_HUD_WIDTH CV_PICK(00307FF0, 00309810)       // the HUD gauge width from a maximum
+#define CV_MENU_NUMBER CV_PICK(0030F960, 00311170)      // a number in the pause menu (hours and HP)
 #define CV_SAVE_NUMBER CV_PICK(0033E670, 00340200)      // a number drawn in a save slot (hooks.cpp, the hours)
 #define CV_FOG CV_PICK(00012A90, 00012A20)              // the fog set
 #define CV_MODEL_PART CV_PICK(00040E70, 00041080)       // draw one model part (chair.cpp)
@@ -112,6 +116,8 @@ inline constexpr uint32_t kMenu = CV_PICK(0xB25518, 0xB2CE78);
 inline constexpr uint32_t kModalFlags = CV_PICK(0x548C10, 0x54C748);
 // the game: its mode (0 Hector, 1 Crazy, 2 Trevor) and the save's name 0x10 on, what the getter there returns
 inline constexpr uint32_t kGameInfo = CV_PICK(0xB23700, 0xB2B060);
+// The reward calculation on an enemy defeat, excluding the Bestiary.
+inline constexpr uint32_t kDefeatExp = CV_PICK(0x8F514, 0x8F854);
 // the play time's hours drawn (hooks.cpp): where the pause menu's (sub_003103D0) and a save slot's (sub_0033E750)
 // calls to their number drawers come back to
 inline constexpr uint32_t kMenuHoursDrawn = CV_PICK(0x31042F, 0x311C3F);

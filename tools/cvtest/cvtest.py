@@ -150,6 +150,7 @@ and may have
   "keys": "<key>[+<key>...]"              Linux: holds those keys (X11 names: F10, k, space, Left) while the step's
                                           press plays (the game reads the keyboard's state, which on Windows only a
                                           real key sets)
+  "key_hold_ms": <ms>                    time from key-down to release for each menu_keys tap
   "menu_keys": ["<key>", ...]            keys tapped one after another for the settings menu's navigation (Up,
                                           Down, Left, Right, Return, Escape, F10) before the step's press, which
                                           lets the menu see them: on Windows as window messages (what ImGui reads;
@@ -378,12 +379,14 @@ if not LINUX:
 
     VKS = {"Up": 0x26, "Down": 0x28, "Left": 0x25, "Right": 0x27, "Return": 0x0D, "Escape": 0x1B, "F10": 0x79}
 
-    def tap_keys(hwnd, names):
+    def tap_keys(hwnd, names, hold_ms=0):
         """keys pressed and let go, by window messages: what ImGui's navigation reads (never the real keyboard)"""
         for name in names:
             if name not in VKS:
                 return f"menu_keys: no key {name!r} ({', '.join(VKS)})"
             user32.PostMessageW(hwnd, 0x0100, VKS[name], 1)  # WM_KEYDOWN, a repeat count of 1
+            if hold_ms:
+                time.sleep(hold_ms / 1000)
             user32.PostMessageW(hwnd, 0x0101, VKS[name], 1 | 0xC0000000)  # WM_KEYUP
         return None
 
@@ -544,9 +547,16 @@ else:
                            capture_output=True, text=True)
         return r.stderr.strip() or None
 
-    def tap_keys(win, names):
+    def tap_keys(win, names, hold_ms=0):
         """keys pressed and let go one after another on the run's own display, the window given the focus first"""
         subprocess.run(["xdotool", "windowfocus", "--sync", str(win)], capture_output=True)
+        if hold_ms:
+            for name in names:
+                for action in ("keydown", "keyup"):
+                    subprocess.run(["xdotool", action, "--window", str(win), name], check=True)
+                    if action == "keydown":
+                        time.sleep(hold_ms / 1000)
+            return None
         r = subprocess.run(["xdotool", "key", "--delay", "60", "--window", str(win)] + list(names),
                            capture_output=True, text=True)
         return r.stderr.strip() or None
@@ -1092,6 +1102,49 @@ def view(v):
     return v
 
 
+def original_pictures(timed):
+    pictures = [(int(m[1]), t) for t, line in timed
+                if (m := re.match(r"cadence sample (\d+) 1 ", line))]
+    if len(pictures) < 2:
+        raise ValueError("missing original picture trace")
+    return pictures
+
+
+def cadence_gaps(timed):
+    pictures = original_pictures(timed)
+    return [b[0] - a[0] for a, b in zip(pictures, pictures[1:])]
+
+
+def cadence_gpu_p95(timed):
+    """95th percentile in ms between GPU completions of original pictures, before interpolation."""
+    ends = [float(m[1]) for _, line in timed if (m := re.match(r"cadence gpu \d+ ([\d.]+)", line))]
+    # GPU timestamps are read back several steps later. Allow for the ends of the test window.
+    if len(ends) < max(20, len(original_pictures(timed)) - 8):
+        raise ValueError("incomplete GPU picture trace")
+    gaps = sorted(y - x for x, y in zip(ends, ends[1:]))
+    if gaps[0] <= 0:
+        raise ValueError("GPU timestamps out of order")
+    return gaps[(95 * len(gaps) - 1) // 100]
+
+
+def cadence_switches(timed):
+    """Entries to and exits from stretches of half-rate originals lasting at least 250 ms."""
+    pictures = original_pictures(timed)
+    start = None
+    switches = 0
+    for (first, t0), (second, t1) in zip(pictures, pictures[1:]):
+        if second - first >= 2:
+            if start is None:
+                start = t0
+        elif start is not None:
+            if t0 - start >= 0.25:
+                switches += 1 + int(start != pictures[0][1])
+            start = None
+    if start is not None and pictures[-1][1] - start >= 0.25 and start != pictures[0][1]:
+        switches += 1
+    return switches
+
+
 def holds(expr, state, prev, screen, step, settings=None, shots=None, extra=None):
     try:
         return bool(value(expr, state, prev, screen, step, settings, shots, extra)), None
@@ -1132,7 +1185,8 @@ def value(expr, state, prev, screen, step, settings=None, shots=None, extra=None
                  shots={k: View(v) for k, v in (shots or {}).items()}, abs=abs, min=min, max=max, round=round, len=len,
                  any=any, all=all, int=int, float=float, str=str, zip=zip, sorted=sorted, median=median)
     names.update({k: view(v) for k, v in (extra or {}).items()})
-    names.update(when=lambda timed, pattern: next((t for t, l in timed if re.search(pattern, l)), None),
+    names.update(cadence_switches=cadence_switches, cadence_gaps=cadence_gaps, cadence_gpu_p95=cadence_gpu_p95,
+                 when=lambda timed, pattern: next((t for t, l in timed if re.search(pattern, l)), None),
                  found=lambda lines, pattern: [l for l in lines if re.search(pattern, l)],
                  total=lambda lines, pattern: sum(float(m.group(1)) for m in (re.search(pattern, l) for l in lines) if m))
     # the names as globals: a generator's own scope sees those, not the locals
@@ -2310,7 +2364,7 @@ def play_steps(game, scenario, settings, shots, run, results):
             if step.get("files_kept") or ("exits" in step and game.kept is None):
                 game.kept = kept_files(game.folder)
             if step.get("menu_keys"):
-                err = tap_keys(game.hwnd, step["menu_keys"])
+                err = tap_keys(game.hwnd, step["menu_keys"], step.get("key_hold_ms", 0))
                 if err:
                     r["errors"].append(err)
             if "exits" in step:
@@ -2523,7 +2577,7 @@ HOME = "5.1.2"
 HOME_POS = (-5000, -4900)
 # what a session puts back after a part changed it, where cvtest's DEFAULT_SETTINGS leaves it to the game: the game's
 # own values (the SDK's app::Settings, src/common/menu.cpp's Defaults)
-GAME_DEFAULTS = {"render_percent": 100, "anisotropic_filtering": 0, "vsync": True, "fps_cap": 60, "widescreen": True,
+GAME_DEFAULTS = {"frame_skip": False, "render_percent": 100, "anisotropic_filtering": 0, "vsync": True, "fps_cap": 60, "widescreen": True,
                  "fps_counter": False, "discord_presence": True, "lament_save": False, "ps2_stick": True, "invert_camera_x": False,
                  "invert_camera_y": False, "fov": 100, "draw_distance": 100, "fog_distance": 100, "hud_edges": True,
                  "minimap": False, "widescreen_aspect": 169, "menu_spread": True, "hd_movies": True, "movie_view": 1, "surface_depth": 0,
@@ -2531,7 +2585,7 @@ GAME_DEFAULTS = {"render_percent": 100, "anisotropic_filtering": 0, "vsync": Tru
                  "speed_up": 2, "button_layout": 0, "sprint_stays": False, "title_combo": False, "mouse_camera": False,
                  "mouse_sensitivity": 100, "new_camera": False, "mouse_smoothing": 0, "volume": 100,
                  "camera_framing": 0, "lock_tilt": False,
-                 "music_volume": 100, "effects_volume": 100, "ray_tracing": 0, "evo_crystals": 1, "devil_chart_progress": False,
+                 "music_volume": 100, "movie_volume": 100, "effects_volume": 100, "ray_tracing": 0, "evo_crystals": 1, "devil_chart_progress": False,
                  "skeleton_no_exp": False,
                  "boom_fade": True, "boom_weapon_fade": True}
 # settings a session's parts have the same, from the game's start: those it reads only then (keyboard.cpp's live set=

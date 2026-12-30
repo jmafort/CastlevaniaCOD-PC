@@ -25,6 +25,7 @@ uint32_t KeysOf(int input);                   // keyboard.cpp: an input's two ke
 bool MenuMessage(void* hwnd, uint32_t msg, uintptr_t wp, intptr_t lp, intptr_t* result);  // menu.cpp
 void MenuUi(double fps);                      // menu.cpp
 void MenuLanguage(const std::string& code);   // menu.cpp: the menu's words in the launcher's language
+extern bool g_frame_skip;                     // menu.cpp
 extern bool g_fps_counter;                    // menu.cpp
 extern bool g_pause_on_focus_loss;            // menu.cpp
 extern bool g_discord_presence;               // presence.cpp
@@ -71,7 +72,7 @@ extern uint32_t g_ray_tracing;                // menu.cpp, read by the SDK's ren
 extern bool g_dlss_rr;                        // menu.cpp, DLSS Ray Reconstruction when available
 extern bool g_dlss_performance_k;             // menu.cpp, DLSS Performance on GeForce RTX 20/30
 extern uint32_t g_rt_lighting;                // menu.cpp, read by the SDK's renderer (gpu::g_rt_lighting_strength)
-extern uint32_t g_volume, g_music_volume, g_effects_volume;  // menu.cpp, read by the SDK's mixer (audio::g_volume...)
+extern uint32_t g_volume, g_music_volume, g_movie_volume, g_effects_volume;  // menu.cpp, read by the SDK's mixer (audio::g_volume...)
 extern uint32_t g_rt_quality;                 // menu.cpp, read by the SDK's renderer (gpu::g_rt_quality)
 extern std::string g_translation;             // translation.cpp: the translation's folder in mods, empty none
 extern bool g_translation_dub;                // translation.cpp: its voices too
@@ -145,10 +146,12 @@ const app::GameInfo app::kGame = {
     .images = {{"default.xbe", CV_PICK("Castlevania", "CastlevaniaEU")}},  // each recompiled xbe and its exe
     .releases = {kReleases, kReleases + kReleaseCount},  // the other region's xbe starts its executable instead
     .options = {{"fps_counter", &g_fps_counter, nullptr},  // game settings kept in the settings file
+                {"frame_skip", &::g_frame_skip, nullptr},
                 {"pause_on_focus_loss", &g_pause_on_focus_loss, nullptr},
                 {"discord_presence", &g_discord_presence, nullptr},
                 {"volume", nullptr, &g_volume},
                 {"music_volume", nullptr, &g_music_volume},
+                {"movie_volume", nullptr, &g_movie_volume},
                 {"effects_volume", nullptr, &g_effects_volume},
                 {"menu_key", nullptr, &g_menu_key},
                 {"launcher_keep_open", &g_launcher_keep_open, nullptr},

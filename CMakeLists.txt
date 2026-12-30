@@ -1,7 +1,7 @@
 # Castlevania: Curse of Darkness (original Xbox), statically recompiled
 
 cmake_minimum_required(VERSION 3.25)
-project(castlevania VERSION 1.20.0 LANGUAGES C CXX)
+project(castlevania VERSION 1.21.0 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -59,10 +59,9 @@ if(EXISTS ${CMAKE_CURRENT_SOURCE_DIR}/assets/eu/default.xbe)
     list(APPEND CV_RELEASES CastlevaniaEU)
 endif()
 xbe_releases(${CMAKE_CURRENT_BINARY_DIR}/releases.cpp ${CV_RELEASES})
-# Discord Rich Presence (src/common/presence.cpp): the application the status shows as, from Discord's developer
-# portal, with its picture uploaded there as the art asset "icon". Empty: only for a player whose settings file has a
-# discord_application_id
-set(CV_DISCORD_APP_ID "" CACHE STRING "Discord application ID for the status on a player's profile")
+# The project's public Discord application ID. Its Rich Presence asset is named "icon".
+# A build can override the ID or leave it empty to require discord_application_id in the settings file.
+set(CV_DISCORD_APP_ID "1587834108812197922" CACHE STRING "Discord application ID for the status on a player's profile")
 set_source_files_properties(src/common/presence.cpp src/launcher/launcher.cpp PROPERTIES COMPILE_DEFINITIONS
                             "CV_DISCORD_APP_ID=\"${CV_DISCORD_APP_ID}\"")
 # Linux: movies.cpp's video decoding, FFmpeg's (libavformat, libavcodec, swscale), built beside this or installed; a

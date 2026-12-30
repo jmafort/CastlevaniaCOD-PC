@@ -10,10 +10,39 @@
 #include "common/native_quit.h"
 #include "common/new_game_plus.h"
 #include "common/picture.h"
+#include "common/player_options.h"
 #include "common/presence_rules.h"
 #include "common/quit_art.h"
 
 namespace {
+
+void PlayerRules() {
+    using namespace player_options;
+    assert(AddHP(998, 1) == 999 && AddHP(999, 50) == 1049);
+    assert(AddHP(1049, -50) == 999 && AddHP(9990, 50) == 9999);
+    assert(AddHP(100, -120) == 0 && AddHP(1, INT32_MAX) == kMaxHP);
+    assert(Room(9990, kMaxHP, kHpGrant) == 9 && Room(kMaxHP, kMaxHP, kHpGrant) == 0);
+    assert(Room(100, kMaxGold, kGoldGrant) == 10000 && Room(9999996, kMaxGold, kGoldGrant) == 3);
+    assert(Room(UINT32_MAX, kMaxGold, kGoldGrant) == 0);
+    for (unsigned factor : {1u, 2u, 5u, 10u}) {
+        assert(Reward(0, factor) == 0);
+        assert(Reward(23, factor) == 23 * factor);
+    }
+    assert(Reward(1000000, 10) == 9999999);
+    assert(Protected(0, 6, 5, true, false, false));
+    assert(Protected(0, 32, 5, false, true, false));
+    assert(Protected(5, 6, 5, false, false, true));
+    assert(!Protected(0, 6, 0, false, false, true));
+    assert(!Protected(3, 6, 5, true, true, true));
+    assert(!Protected(5, 6, 5, true, true, false));
+    assert(!Protected(0, 5, 5, true, true, true));
+    enabled = true;
+    health = hearts = devil = true;
+    multiplier = 10;
+    pending = Grant::Gold;
+    Reset();
+    assert(!enabled && !health && !hearts && !devil && multiplier == 1 && pending == Grant::None);
+}
 
 void SaveRules() {
     using namespace ngplus;
@@ -499,6 +528,7 @@ void PresenceRules() {
 }  // namespace
 
 int main() {
+    PlayerRules();
     SaveRules();
     BalanceRules();
     TitleRules();
@@ -507,5 +537,5 @@ int main() {
     PictureRules();
     MapRules();
     PresenceRules();
-    std::puts("New Game+, title cursor, Quit artwork, picture, minimap and Discord status rules passed");
+    std::puts("Player options, New Game+, title cursor, Quit artwork, picture, minimap and Discord status rules passed");
 }

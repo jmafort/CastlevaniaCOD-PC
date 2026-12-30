@@ -1,0 +1,16 @@
+{
+  "name": "frame-skip-r3-movie",
+  "after": "title-new.json",
+  "settings": {"frame_skip": false, "vsync": false, "fps_cap": 60, "speed_up": 2},
+  "steps": [
+    {"until": "movies.name == 'st00_00' and movies.changed >= 10", "poll": "0f:wait:5f", "timeout": 60},
+    {"press": "0f:r3:4f,8f:wait:24f", "expect": ["speed.times == 2"]},
+    {"press": "0f:wait:150f", "shot": "off", "judge": false,
+     "expect": ["movies.name == 'st00_00'", "movies.changed > prev.movies.changed", "abs((speed.shown - prev.speed.shown) * 2 - (frame - prev.frame)) < 5"]},
+    {"press": "0:set=frame_skip=true,0f:wait:30f"},
+    {"press": "0f:wait:150f", "shot": "on", "judge": false,
+     "expect": ["speed.times == 2", "movies.name == 'st00_00'", "movies.changed > prev.movies.changed",
+                "abs((speed.shown - prev.speed.shown) * 2 - (frame - prev.frame)) < 5",
+                "0.90 <= step.fps / shots['off'].step.fps <= 1.12"]}
+  ]
+}

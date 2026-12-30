@@ -90,7 +90,12 @@
       "stop_on_fail": false
     },
     {
-      "press": "0:set=widescreen=false,0f:wait:3f",
+      "press": "0:set=widescreen=false"
+    },
+    {
+      "until": "speed.shown >= prev.speed.shown + 3",
+      "poll": "0f:wait:1f",
+      "timeout": 2,
       "shot": "original-aspect",
       "find": {
         "letters": {
@@ -128,7 +133,7 @@
         "screen.ask is not None"
       ],
       "stop_on_fail": false,
-      "note": "At the same window height the original aspect gives the reference word size. Compare the trimmed bright-letter bounds and pixel counts across aspects. Independently ask about overlapping outlines on the same wide PNG as the wording question, with the original-aspect PNG for reference. Flag a secondary copies or unreadable answer for inspection. The bright-letter comparison determines the geometry verdict."
+      "note": "Wait for three presented pictures after switching aspect so the HUD observation includes a complete 4:3 draw even when frames are skipped. At the same window height the original aspect gives the reference word size. Compare the trimmed bright-letter bounds and pixel counts across aspects. Independently ask about overlapping outlines on the same wide PNG as the wording question, with the original-aspect PNG for reference. Flag a secondary copies or unreadable answer for inspection. The bright-letter comparison determines the geometry verdict."
     },
     {
       "press": "0:set=widescreen=true,0:set=draw_distance=100,0f:wait:5f",

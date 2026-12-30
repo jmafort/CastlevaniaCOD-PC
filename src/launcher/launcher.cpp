@@ -4645,6 +4645,7 @@ struct Settings {
     uint32_t render_percent = 100;
     uint32_t aniso = 0;
     bool vsync = true;
+    bool frame_skip = false;
     bool hdr = false;                   // HDR output on a display in Windows HDR mode (the SDK's)
     uint32_t hdr_peak_nits = 0;         // 0 the display's own peak
     uint32_t hdr_scene_nits = 200;
@@ -4697,8 +4698,9 @@ struct Settings {
     uint32_t rt_lighting = 100;         // percent, how strongly its lighting shows (menu.cpp)
     bool dlss_rr = true;               // DLSS Ray Reconstruction when available
     bool dlss_k = true;                // DLSS Performance on GeForce RTX 20/30
-    uint32_t volume = 100;              // percent of the game's own mix: all of it, its music, its sound effects
+    uint32_t volume = 100;              // percent of the game's own mix: master, music, movies and effects
     uint32_t music_volume = 100;        // (menu.cpp, the SDK's mixer)
+    uint32_t movie_volume = 100;
     uint32_t effects_volume = 100;
     uint32_t rt_quality = 3;            // 0 low, 1 medium, 2 high, 3 path traced: how much ray tracing a frame does (menu.cpp;
                                         // castlevania.toml's alone, not a control: a handheld's 0)
@@ -4737,6 +4739,7 @@ struct Settings {
         render_percent = rest["render_percent"].value_or(render_percent);
         aniso = rest["anisotropic_filtering"].value_or(aniso);
         vsync = rest["vsync"].value_or(vsync);
+        frame_skip = rest["frame_skip"].value_or(frame_skip);
         hdr = rest["hdr"].value_or(hdr);
         hdr_peak_nits = rest["hdr_peak_nits"].value_or(hdr_peak_nits);
         hdr_scene_nits = rest["hdr_scene_nits"].value_or(hdr_scene_nits);
@@ -4802,6 +4805,7 @@ struct Settings {
         dlss_k = rest["dlss_performance_preset_k"].value_or(dlss_k);
         volume = std::min(rest["volume"].value_or(volume), 200u);
         music_volume = std::min(rest["music_volume"].value_or(music_volume), 200u);
+        movie_volume = std::min(rest["movie_volume"].value_or(movie_volume), 200u);
         effects_volume = std::min(rest["effects_volume"].value_or(effects_volume), 200u);
         rt_quality = std::min(rest["ray_tracing_quality"].value_or(rt_quality), 3u);
         surface_depth = std::min(rest["surface_depth"].value_or(surface_depth), 2u);
@@ -4835,6 +4839,7 @@ struct Settings {
         rest.insert_or_assign("render_percent", int64_t(render_percent));
         rest.insert_or_assign("anisotropic_filtering", int64_t(aniso));
         rest.insert_or_assign("vsync", vsync);
+        rest.insert_or_assign("frame_skip", frame_skip);
         rest.insert_or_assign("hdr", hdr);
         rest.insert_or_assign("hdr_peak_nits", int64_t(hdr_peak_nits));
         rest.insert_or_assign("hdr_scene_nits", int64_t(hdr_scene_nits));
@@ -4893,6 +4898,7 @@ struct Settings {
         rest.insert_or_assign("dlss_performance_preset_k", dlss_k);
         rest.insert_or_assign("volume", int64_t(volume));
         rest.insert_or_assign("music_volume", int64_t(music_volume));
+        rest.insert_or_assign("movie_volume", int64_t(movie_volume));
         rest.insert_or_assign("effects_volume", int64_t(effects_volume));
         rest.insert_or_assign("ray_tracing_quality", int64_t(rt_quality));
         rest.insert_or_assign("surface_depth", int64_t(surface_depth));
@@ -6316,7 +6322,7 @@ private:
     std::string Snapshot() const {
         const Settings& s = settings_;
         return s.display_mode + "|" + std::to_string(s.width) + "x" + std::to_string(s.height) + "|" +
-               std::to_string(s.render_percent) + "|" + std::to_string(s.aniso) + "|" + std::to_string(s.vsync) +
+               std::to_string(s.render_percent) + "|" + std::to_string(s.aniso) + "|" + std::to_string(s.vsync) + std::to_string(s.frame_skip) +
                std::to_string(s.widescreen) + std::to_string(s.widescreen_aspect) + std::to_string(s.fps_counter) + std::to_string(s.pause_on_focus_loss) +
                std::to_string(s.discord_presence) +
                std::to_string(s.keep_open) + "|" + std::to_string(s.menu_key) + "|" + std::to_string(s.texture_pack) +
@@ -6338,7 +6344,8 @@ private:
                std::to_string(s.rt_lighting) + std::to_string(s.rt_quality) + "|" +
                std::to_string(s.sharpening) + "|" + std::to_string(s.hd_movies) + std::to_string(s.movie_view) + "|" +
                std::to_string(s.update_check) + "|" + std::to_string(s.volume) + "," + std::to_string(s.music_volume) +
-               "," + std::to_string(s.effects_volume) + "|" + std::to_string(s.mouse_camera) + "," +
+               "," + std::to_string(s.movie_volume) + "," + std::to_string(s.effects_volume) + "|" +
+               std::to_string(s.mouse_camera) + "," +
                std::to_string(s.mouse_sensitivity) + "," + std::to_string(s.mouse_smoothing) + "|" + KeysSnapshot();
     }
 
@@ -6941,6 +6948,10 @@ private:
         BeginSetting("V-Sync", T("Off can tear and lowers input latency a little. The game runs at 60 FPS either way."));
         ToggleRight("vsync", settings_.vsync);
         EndSetting();
+        BeginSetting(T("Frame skip"), T("Tries to keep gameplay at normal speed by drawing fewer frames when rendering is slow, for example with ray tracing. "
+                                       "On Windows, frame generation can smooth the motion between them."));
+        ToggleRight("frameskip", settings_.frame_skip);
+        EndSetting();
         EndCard();
 
         Section(T("WIDESCREEN"));
@@ -7425,8 +7436,11 @@ private:
         BeginSetting(T("Volume"), T("All of the game's sound. 100% is the game's own mix; up to 200% louder."));
         Slider("volume", settings_.volume, 0, 200, percent(settings_.volume));
         EndSetting();
-        BeginSetting(T("Music"), T("The music, and the movies' sound, against the rest."));
+        BeginSetting(T("Music"), T("Background music during gameplay and in menus."));
         Slider("music", settings_.music_volume, 0, 200, percent(settings_.music_volume));
+        EndSetting();
+        BeginSetting(T("Movie volume"), T("All sound in pre-rendered movies, including dialogue and music."));
+        Slider("movievolume", settings_.movie_volume, 0, 200, percent(settings_.movie_volume));
         EndSetting();
         BeginSetting(T("Sound effects"), T("Everything else: the sounds and the voices of the story scenes."));
         Slider("effects", settings_.effects_volume, 0, 200, percent(settings_.effects_volume));

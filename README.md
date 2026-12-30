@@ -117,8 +117,8 @@ On top of Pazzi7054's port:
   two keys for each action. See [Keyboard](#keyboard).
 - **Mouse camera** - with it on, the mouse turns the camera and its buttons attack, guard and lock on (or what you
   give them). Off by default. See [Mouse](#mouse).
-- **Volume** - the whole sound, the music and the sound effects apart, from 0 to 200% of the game's own mix, on the
-  launcher's Game page and the settings menu's. The game plays quiet, its music under its effects.
+- **Volume** - Adjust master volume, music, movie audio and sound effects separately on the Game page in the
+  launcher or F10 menu. You can mute background music and still hear the movies.
 - **Movies at their full brightness** - the Xbox release drew its movies (and so the HD ones) at half their
   brightness; here they play as bright as their own pictures. See [General](#general).
 - **The Spanish status screen's names** - Hielo and Oscuro, where the European release said Hieloo and Oscur.
@@ -471,6 +471,14 @@ and the buttons held as it closes do not reach the game. By Calm-Consideration41
 ### Display
 - **Any Resolution** - Renders at your display's resolution instead of 640x480.
 - **Display Modes** - Fullscreen, borderless or windowed, with vsync.
+- **Frame skip** - If demanding graphics settings slow the game down, open **Display** in the launcher or
+  F10 menu and turn on **Frame skip**. The game still processes input and gameplay on every step. It draws fewer
+  frames when needed to aim for 60 updates per second. The FPS counter shows rendered frames and game speed
+  (100% at normal speed). For smooth camera turns, aim for **60 drawn FPS** as well as **100% game speed**.
+  If the camera still stutters at 100% speed, try lowering **Render scale** one step. On Windows, frame
+  generation can smooth motion between rendered frames.
+  Frame skip leaves movies alone at normal speed. Turning it off restores your saved FPS cap.
+  It starts off by default (`frame_skip = false` in `castlevania.toml`).
 - **Widescreen** - Under Display, choose **16:9**, **16:10** (including Steam Deck at 1280×800),
   **21:9** (2560×1080), **32:9** (5120×1440) or **Auto**. Auto uses the selected resolution or, at desktop
   resolution, the current monitor. It fits displays such as 3440×1440 without bars. Widescreen works from 3:2
@@ -739,18 +747,19 @@ in-between images and uses some GPU time. The game still needs to finish each up
 - **FPS Counter** - Optional, in the corner.
 - **Pause on Focus Loss** - The game stops while another window is in front (on by default), and so does its sound,
   the looped ones too (the first courtyard's fountain).
-- **Discord Status** - Your Discord profile shows the area you are in, your level, Crazy or Trevor mode, whether the
-  game is paused and how long you have played, while the Discord app runs on the same PC (on by default; the
-  launcher's or the settings menu's Game page turns it off at once; `discord_presence = false`). It is the same for
-  the USA and European releases, in English, on Windows and Linux (Discord's own package, its Flatpak or its Snap).
-  The game talks to the Discord app alone, never the network, and sends no name, save or file. It shows as a Discord
-  application, whose ID a build is given (`-DCV_DISCORD_APP_ID=<ID>`, its picture the art asset named `icon`); a
-  build without one connects to nothing and has no switch for it, unless `castlevania.toml` names an application of
-  your own from [Discord's developer portal](https://discord.com/developers/applications):
-  `discord_application_id = "<ID>"`, and if you like `discord_image = "<an art asset's name or an https address>"`.
-- **Volume** - The whole sound (`volume`), the music (`music_volume`: the music and the movies' sound) and the sound
-  effects (`effects_volume`: everything else, the voices of the story scenes too), each 0 to 200% of the game's own
-  mix, 100 by default: the launcher's or the settings menu's Game page. Over 100% the loudest moments can clip.
+- **Discord Status** – With the Discord desktop app running, your profile can show **Castlevania - Curse of Darkness**,
+  the area, your level, Crazy or Trevor mode, whether the game is paused and the elapsed time. Both game regions
+  use the same English status on Windows and Linux. No personal Discord application or sign-in inside the game
+  is needed. To turn it off, uncheck **Game → Discord status** in the launcher or in-game settings, or set
+  `discord_presence = false` in `castlevania.toml`.
+  The game sends updates to the local Discord app without player names, saves or paths.
+  To use your own [Discord application](https://discord.com/developers/applications), set
+  `discord_application_id = "<ID>"` in the settings file or build with `-DCV_DISCORD_APP_ID=<ID>`.
+  The image key defaults to `icon`. Use `discord_image` to choose another asset key or HTTPS URL.
+- **Volume** - Master volume (`volume`) affects all audio. Music (`music_volume`) controls background music in
+  menus and gameplay. Movie volume (`movie_volume`) controls the full soundtrack of pre-rendered movies, including
+  dialogue and music. Sound effects (`effects_volume`) include voices in real-time scenes. Each slider ranges
+  from 0 to 200% and defaults to 100%, including Movie volume in older settings files. Loud sounds can clip above 100%.
 - **Movie Brightness** - The game draws its movie frames in the PS2's colour, where 0x80 grey stands for full, and on
   the Xbox that wants the texture stage's doubling, which its other 2D pictures have and the movies' do not: on the
   console they played at half their brightness, the HD movies too. Here they play as bright as the movies' own
@@ -774,6 +783,23 @@ in-between images and uses some GPU time. The game still needs to finish each up
   Trevor Belmont, with his whip and sub-weapons. The game takes these names only once it has been beaten; here they
   work from the start. The `@` is on the last row of the name screen's letters. A beaten game is still not recorded
   in your save.
+
+### Player HP and Cheat mode
+
+Hector, Crazy and Trevor can reach **9,999 HP**, including in New Game+. Normal level-ups and HP increases
+can now take you past 999. Loading an older save keeps the HP it recorded. The pause menu fits four digits
+and the HUD stops growing wider at 1,000 HP. Its fill still shows the fraction of HP remaining.
+
+Press **F10** or click **both sticks together** during play, open **Game** and turn on **Cheat mode**.
+
+- Keep player HP, subweapon hearts or the summoned Innocent Devil’s hearts full independently.
+- Choose **1×, 2×, 5× or 10×** EXP from defeated enemies for the player and summoned Devil.
+  Level 1 Skeletons still give zero if you enabled that option.
+- Press **Add gold** for 10,000 gold or **Increase max HP** for 50 HP per press during gameplay.
+  Each stops at the limit of 9,999,999 gold or 9,999 HP.
+
+Cheat mode starts off. Turning it off or quitting resets its switches and multiplier.
+**Saving keeps the gold, EXP and HP you gained.** Use a separate slot to keep your original progress.
 
 ### New Game+
 
@@ -861,10 +887,9 @@ Supports Xbox, PlayStation and Switch controllers, with hot plugging and rumble.
 - **Speed-up** - Click the right stick in (R3), or press its key (Tab at first): the whole game runs at 2x (the default) or 4x until you
   click it again (the launcher's or the in-game menu's Controls page; `speed_up = 4`, or `0` for no speed-up). A
   fast-forward sign and the speed show at the screen's top right while it is on, and every start begins at the game's
-  own speed. The game steps two or four times for each frame the screen shows: the frames in between are worked out
-  but not drawn (the 3D, the anti-aliasing, ray tracing and the rest are only drawn for the frames shown), so the
-  screen keeps its 60 frames a second with heavy graphics settings too, each two or four of the game's steps on from
-  the one before. The play time (the pause menu's Time) keeps to the real time meanwhile. The game has no use of its
+  own speed. At 2x or 4x the game normally draws every second or fourth frame. Frame skip can reduce that rate
+  further during gameplay to aim for 120 or 240 updates per second. The pause menu’s play time stays in real
+  time at either speed. The game has no use of its
   own for R3, in either button layout; L3 with R3 is still the settings menu, and leaves the speed as it is.
 - **Play time** - The pause menu's Time, kept in each save, counts the real time played by the PC's clock: the game
   counted its frames, so it ran fast with the speed-up and slow on a PC that draws fewer than 60 frames a second. A

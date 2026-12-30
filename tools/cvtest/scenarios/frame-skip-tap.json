@@ -1,0 +1,15 @@
+{
+  "name": "frame-skip-tap",
+  "after": "newgame.json",
+  "settings": {"frame_skip": true, "vsync": false},
+  "steps": [
+    {"press": "0f:wait:150f"},
+    {"press": "0f:wait:90f", "expect": ["(frame - prev.frame) > 3 * (speed.shown - prev.speed.shown)", "not settings_menu"]},
+    {"menu_keys": ["F10"], "key_hold_ms": 30, "press": "0f:wait:12f", "expect": ["settings_menu"]},
+    {"menu_keys": ["Escape"], "key_hold_ms": 30, "press": "0f:wait:20f", "expect": ["not settings_menu"]},
+    {"press": "0:set=menu_key=37,0f:wait:15f"},
+    {"menu_keys": ["F10"], "key_hold_ms": 30, "press": "0f:wait:12f", "expect": ["not settings_menu"]},
+    {"menu_keys": ["Left"], "key_hold_ms": 30, "press": "0f:wait:12f", "expect": ["settings_menu"]},
+    {"menu_keys": ["Left"], "key_hold_ms": 30, "press": "0f:wait:20f,20f:set=menu_key=121", "expect": ["not settings_menu"]}
+  ]
+}

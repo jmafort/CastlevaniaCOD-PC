@@ -21,6 +21,7 @@
 
 #include "app/app.h"
 #include "common/native_quit.h"
+#include "common/player_options.h"
 #include "common/new_game_plus.h"
 #include "common/release.h"
 #include "core/log.h"
@@ -279,6 +280,38 @@ X86_FUNC(CV_HOOK(CV_ADD_ATTRIBUTE)) {
     CV_ORIGINAL(CV_ADD_ATTRIBUTE)(ctx, base);
 }
 
+// The inventory adder takes the actor ID in ebx, attribute in eax, inventory
+// in edx and signed change on the stack. On the player it adds to base HP (4),
+// then max HP (5), then current HP (6). Only the first two are limited to 999.
+// Keep the game's own living-player check, current HP clamp and HUD update.
+X86_EXTERN_FUNC(CV_ORIGINAL(CV_ADD_STAT));
+X86_FUNC(CV_HOOK(CV_ADD_STAT)) {
+    namespace opt = player_options;
+    if (ctx.edx == cv::kInventory && (ctx.eax == 4 || ctx.eax == 5 || ctx.eax == 6 || ctx.eax == 32)) {
+        int32_t delta;
+        std::memcpy(&delta, base + ctx.esp + 4, 4);
+        auto* player = base + cv::kAttributes;
+        if (!ctx.ebx && (ctx.eax == 4 || ctx.eax == 5)) {
+            uint32_t maximum = opt::AddHP(ngplus::Get(player, 20), delta);
+            uint32_t permanent = opt::AddHP(ngplus::Get(player, 16), delta);
+            if (maximum > 999 || (ctx.eax == 4 && permanent > 999)) {
+                if (ctx.eax == 4) ngplus::Put(player, 16, permanent);
+                ngplus::Put(player, 20, maximum);
+                ctx.eax = opt::kHealth;
+            }
+        }
+        if (delta < 0 && opt::Protected(ctx.ebx, ctx.eax, ngplus::Get(base, cv::kGold - 4),
+                                       opt::health, opt::hearts, opt::devil)) {
+            ngplus::Put(base, ctx.esp + 4, 0);
+            auto at = ctx.esp + 4;
+            CV_ORIGINAL(CV_ADD_STAT)(ctx, base);
+            ngplus::Put(base, at, uint32_t(delta));
+            return;
+        }
+    }
+    CV_ORIGINAL(CV_ADD_STAT)(ctx, base);
+}
+
 // Level 1 Skeletons give no EXP (skeleton_no_exp, issue 40). An enemy's defeat (sub_0008F480) asks sub_000906D0 for
 // its type's EXP: its row of the enemies' table (sub_000904D0: base EXP at +0x9C, level at +0x64) times the level's
 // factor (the level table's +4) times 0.01, rounded. The level 1 Skeleton is type 7, level 1 (factor 1): base 35
@@ -332,10 +365,16 @@ X86_FUNC(CV_HOOK(CV_ENEMY_EXP)) {
     CV_ORIGINAL(CV_ENEMY_EXP)(ctx, base);
     uint32_t game = ctx.eax;
     if (g_skeleton_no_exp && type == kLevel1Skeleton) ctx.eax = 0;
+    uint32_t back = 0;
+    std::memcpy(&back, base + ctx.esp - 4, 4);
+    // Apply the multiplier to the defeat payout (player and active Devil).
+    // The bestiary also asks for the base reward through this function.
+    if (back == cv::kDefeatExp) {
+        auto times = player_options::multiplier.load();
+        if (times > 1) ctx.eax = player_options::Reward(ctx.eax, times);
+    }
     if (trace) {
-        uint32_t back = 0;
-        std::memcpy(&back, base + ctx.esp - 4, 4);  // the caller (the original's ret has taken it off)
-        LOGR("exp: type %u from 0x%X: %u%s", type, back, ctx.eax, ctx.eax != game ? " (skeleton_no_exp)" : "");
+        LOGR("exp: type %u from 0x%X: %u%s", type, back, ctx.eax, ctx.eax != game && ctx.eax == 0 ? " (skeleton_no_exp)" : "");
     }
 }
 
@@ -370,6 +409,61 @@ X86_FUNC(CV_HOOK(CV_PLAY_TIME)) {
     ctx.esp += 4;  // its ret: no arguments
 }
 
+// Both HUD initialization and animation store the true maximum before
+// computing the frame width. Limit only that calculation to the game's
+// upper reference (eax = 1000). Fill and digits still use the stored HP.
+X86_EXTERN_FUNC(CV_ORIGINAL(CV_HUD_WIDTH));
+X86_FUNC(CV_HOOK(CV_HUD_WIDTH)) {
+    if (ctx.ecx > ctx.eax) {
+        const auto caller = ngplus::Get(base, ctx.esp);
+        if (caller == CV_PICK(0x30A3BA, 0x30BBEA) || caller == CV_PICK(0x309AD7, 0x30B2F7))
+            ctx.ecx = ctx.eax;
+    }
+    CV_ORIGINAL(CV_HUD_WIDTH)(ctx, base);
+}
+
+// Four pause layouts draw current and maximum player HP. Keep the same
+// 48-unit fields: a wider row would meet the cursor or the Equip panel
+// at 4:3. The existing slash, font sheet, tint and shadows stay in place.
+namespace {
+struct HpRow { uint32_t current, maximum, slash; };
+// Only the two rows with a pointing cursor need the slash and both
+// numbers shifted eight units to the left.
+constexpr HpRow hpRows[] = {
+    {CV_PICK(0x30CE2A, 0x30E63A), CV_PICK(0x30CE5B, 0x30E66B), CV_PICK(0x30CE39, 0x30E649)},
+    {CV_PICK(0x3107E9, 0x311FF9), CV_PICK(0x31080F, 0x31201F), CV_PICK(0x3109B9, 0x3121C9)},
+    {CV_PICK(0x3120D6, 0x3138F6), CV_PICK(0x3120FB, 0x31391B), 0},
+    {CV_PICK(0x3141C4, 0x315A54), CV_PICK(0x3141E9, 0x315A79), 0},
+};
+thread_local unsigned hpDigitsLeft = 0;
+} // namespace
+
+X86_EXTERN_FUNC(CV_ORIGINAL(CV_MENU_SPRITE));
+X86_FUNC(CV_HOOK(CV_MENU_SPRITE)) {
+    auto* args = base + ctx.esp;
+    if (!hpDigitsLeft) {
+        // Leave room for the pointing cursor on the unspread player page.
+        const auto caller = ngplus::Get(args);
+        if ((caller == hpRows[0].slash || caller == hpRows[1].slash) &&
+            ngplus::Get(base, cv::kAttributes + 20) >= 1000)
+            ngplus::Put(args, 8, ngplus::Get(args, 8) - 8);
+        CV_ORIGINAL(CV_MENU_SPRITE)(ctx, base);
+        return;
+    }
+    // The number routine emits units first, 16 apart. Use the sprite's
+    // X scale (sub_00357BE0 via sub_003595C0), then restore it immediately.
+    auto sprite = ngplus::Get(base, ngplus::Get(args, 4) + 0x128);
+    float scale;
+    std::memcpy(&scale, base + sprite + 8, 4);
+    float narrow = scale * 0.75f;
+    std::memcpy(base + sprite + 8, &narrow, 4);
+    ngplus::Put(args, 8, ngplus::Get(args, 8) + 2 + 4 * (4 - hpDigitsLeft));
+    --hpDigitsLeft;
+    CV_ORIGINAL(CV_MENU_SPRITE)(ctx, base);
+    std::memcpy(base + sprite + 8, &scale, 4);
+    base[sprite + 0x59] |= 4;
+}
+
 // The play time's hours, drawn whole. The pause menu (sub_003103D0) and the save slots (sub_0033E750) unpack the time
 // sub_002F70A0 packs as (hours << 16) | (minutes << 8) | seconds, the hours with a shift of 8 and the high byte of
 // what is left (movzx bh): hours over 255 came out less 256 (999 as 231), though the pause menu draws three digits.
@@ -383,7 +477,17 @@ X86_FUNC(CV_HOOK(CV_MENU_NUMBER)) {
         uint32_t hours = (ctx.ebx >> 8) & 0xFFFF;  // its first argument, the number
         std::memcpy(base + ctx.esp + 4, &hours, 4);
     }
+    if (ngplus::Get(base, cv::kAttributes + 20) >= 1000) {
+        for (const auto& row : hpRows) {
+            if (back != row.current && back != row.maximum) continue;
+            if (row.slash) ngplus::Put(base, ctx.esp + 8, ngplus::Get(base, ctx.esp + 8) - 8);
+            ngplus::Put(base, ctx.esp + 20, 4);
+            hpDigitsLeft = 4;
+            break;
+        }
+    }
     CV_ORIGINAL(CV_MENU_NUMBER)(ctx, base);
+    hpDigitsLeft = 0;
 }
 
 X86_EXTERN_FUNC(CV_ORIGINAL(CV_SAVE_NUMBER));

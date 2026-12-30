@@ -1,0 +1,30 @@
+{
+  "name": "movie-volume",
+  "after": "title-new.json",
+  "settings": {"music_volume": 0, "effects_volume": 0, "volume": 100},
+  "note": "Issue 54. An existing settings file without movie_volume must leave movie sound on. Change each gain while the same movie plays. Allow the mixer's ramp and queued output to settle before measuring silence.",
+  "steps": [
+    {"until": "movies.name.startswith('st00_00') and movies.changed >= 10", "poll": "0f:wait:5f", "timeout": 60},
+    {"press": "0f:wait:120f", "expect": ["movies.name == prev.movies.name", "audio.loud - prev.audio.loud > 4800"]},
+    {"press": "0f:start:5f,5f:wait:60f"},
+    {"until": "movies.name == 'st01_00' and movies.changed >= 10", "poll": "0f:wait:10f", "timeout": 40},
+    {"press": "0f:wait:120f", "expect": ["movies.name == 'st01_00'", "audio.loud - prev.audio.loud > 4800"]},
+    {"press": "0:set=movie_volume=0,0:set=music_volume=100,0:set=effects_volume=100,0f:wait:60f"},
+    {"press": "0f:wait:120f", "expect": ["movies.name == 'st01_00'", "movies.changed > prev.movies.changed",
+      "audio.frames > prev.audio.frames", "audio.energy == prev.audio.energy"]},
+    {"press": "0:set=movie_volume=200,0:set=music_volume=0,0f:wait:60f"},
+    {"press": "0f:wait:120f", "expect": ["movies.name == 'st01_00'", "audio.loud - prev.audio.loud > 4800"]},
+    {"press": "0:set=volume=0,0f:wait:60f"},
+    {"press": "0f:wait:120f", "expect": ["movies.name == 'st01_00'", "movies.changed > prev.movies.changed",
+      "audio.frames > prev.audio.frames", "audio.energy == prev.audio.energy"]},
+    {"press": "0:set=volume=100,0:set=movie_volume=50,0f:wait:60f"},
+    {"press": "0f:wait:120f", "expect": ["movies.name == 'st01_00'", "audio.loud - prev.audio.loud > 4800"]},
+    {"press": "0:set=effects_volume=0,0f:start:5f,5f:wait:30f"},
+    {"until": "player.active and not cutscene and not loading and not menu", "timeout": 90,
+     "poll_by": [["movies.name", "0:start,30f:wait"], ["cutscene", "0:start,45f:wait"], ["menu", "0:b,30f:wait"]]},
+    {"press": "0f:wait:60f"},
+    {"press": "0f:wait:120f", "expect": ["audio.frames > prev.audio.frames", "audio.energy == prev.audio.energy"]},
+    {"press": "0:set=movie_volume=0,0:set=music_volume=100,0f:wait:180f",
+     "expect": ["player.active", "audio.loud - prev.audio.loud > 4800"]}
+  ]
+}

@@ -1,0 +1,10 @@
+{
+  "name": "frame-skip-movie",
+  "after": "title-new.json",
+  "steps": [
+    {"until": "movies.name == 'st00_00' and movies.changed >= 10", "poll": "0f:wait:5f", "timeout": 60},
+    {"press": "0f:wait:120f", "shot": "opening",
+     "expect": ["movies.name == prev.movies.name and movies.changed - prev.movies.changed >= 20",
+                "abs((frame - prev.frame) - (speed.shown - prev.speed.shown)) < 4", "not screen.flat"]}
+  ]
+}

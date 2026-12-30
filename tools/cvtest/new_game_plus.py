@@ -76,6 +76,11 @@ def seed(mode, eu, dest, full=False):
         for attribute, val in ((4, 220), (5, 220), (6, 220), (30, 90), (31, 90), (32, 90),
                                (33, 40), (35, 35), (41, 73), (87, 366)):
             changes[player + attribute * 4] = val
+    # Retain the original three-digit cases too. Carry four-digit HP through
+    # the native writer, the title slot picker, NG+ and a subsequent Continue.
+    if eu:
+        for stat, hp in ((4, 1234), (5, 1234), (6, 1156)):
+            changes[inv + 0x2970 + 4 * stat] = hp
     writes = [f"0:poke={a:X}/{n}" for a, n in changes.items()]
     if full:
         # The donor has five Devils. Fill all seven pockets and the rest
@@ -180,7 +185,7 @@ def title_picker(overwrite, tier):
     return route
 
 
-def start(mode, from_credits=False, full=False, source_name=None):
+def start(mode, from_credits=False, full=False, source_name=None, four_digits=False):
     title = until("ui.screen == 'title' and ui.title.live == 1 and ui.title.cursor == 1 and ui.title.since >= 1",
                   timeout=120)
     play = playable()
@@ -190,11 +195,16 @@ def start(mode, from_credits=False, full=False, source_name=None):
     if from_credits:
         expected += ["player.exp == 180", "player.gold == 45", "player.hp_max == 130",
                      "len(evo.devils) == 1", "devil_out.id == 1"]
-    elif mode == 2:
-        expected += ["player.hp_max == 220", "player.mp_max == 90", "not evo.devils"]
     else:
-        expected += ["player.exp == 30202", "player.gold == 3353", "player.hp_max == 311",
-                     f"len(evo.devils) == {59 if full else 5}", "devil_out.id == 5"]
+        if four_digits:
+            expected += ["player.hp_max == 1234", "player.hp == 1156"]
+        else:
+            expected += [f"player.hp_max == {220 if mode == 2 else 311}"]
+        if mode == 2:
+            expected += ["player.mp_max == 90", "not evo.devils"]
+        else:
+            expected += ["player.exp == 30202", "player.gold == 3353",
+                         f"len(evo.devils) == {59 if full else 5}", "devil_out.id == 5"]
     load = steps("title-continue")
     dest = 1 if from_credits else 3
     select = until(f"ui.screen == 'load_slots' and save_cursor == {dest}", "resume",
@@ -320,7 +330,7 @@ def main():
         if eu or from_credits:
             source = slots(save)[1 if from_credits else 0]
             source_name = source[INFO + 16:INFO + 48].split(b"\0")[0].decode("ascii")
-        route = start(mode, from_credits, full, source_name)
+        route = start(mode, from_credits, full, source_name, four_digits=eu and not from_credits)
         if full:
             route.extend(full_roster())
         elif mode != 2 and not from_credits:

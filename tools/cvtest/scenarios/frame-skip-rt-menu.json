@@ -1,0 +1,27 @@
+{
+  "name": "frame-skip-rt-menu",
+  "after": "newgame.json",
+  "vendor": true,
+  "settings": {"frame_skip": true, "vsync": false, "antialiasing": 1, "upscaling": 1, "ray_tracing": 5, "ambient_occlusion": 2, "ray_tracing_quality": 3},
+  "env": {"XBE_VIRTUAL_PAD": "1"},
+  "steps": [
+    {"press": "0f:wait:180f"},
+    {"press": "0f:wait:90f", "expect": ["frame - prev.frame > 2 * (speed.shown - prev.speed.shown)", "found(runlog, r'ray tracing: path traced lighting drawn')"]},
+    {"press": "0f:l3+r3:3f,8f:wait:15f", "shot": "pad-menu", "expect": ["settings_menu", "not screen.flat"]},
+    {"press": "0f:l3+r3:3f,8f:wait:20f", "expect": ["not settings_menu"]},
+    {"menu_keys": ["F10"], "key_hold_ms": 30, "press": "0f:wait:15f", "shot": "key-menu", "expect": ["settings_menu", "not screen.flat"]},
+    {"menu_keys": ["F10"], "key_hold_ms": 30, "press": "0f:wait:30f", "shot": "back", "expect": ["not settings_menu", "not screen.flat", "not found(runlog, r'device was lost|d3d12 debug layer [(][0-9]+')"]},
+    {"press": "0f:l3+r3:4f,20f:l3+r3:4f,51f:l3+r3:4f,75f:l3+r3:4f,108f:l3+r3:4f,129f:l3+r3:4f,160f:l3+r3:4f,183f:l3+r3:4f,215f:wait:10f",
+     "expect": ["not settings_menu", "found(log, r'frame skip: (?:revived RT picture, selected ([1-9a-f][0-9a-f]*) bound \\1$|deferring incomplete RT picture)')",
+                "not found(runlog, r'device was lost|d3d12 debug layer [(][0-9]+')"]},
+    {"press": "0:set=ray_tracing=0,0f:wait:100f",
+      "note": "Keep idle targets through short changes. The 120-step grace period must not stretch to 120 rendered pictures.",
+      "expect": ["not found(log, 'ray tracing: off a while')", "frame - prev.frame > 2 * (speed.shown - prev.speed.shown)"]},
+    {"press": "0f:wait:45f",
+     "expect": ["found(log, 'ray tracing: off a while')", "found(log, 'scene buffers given back')",
+                "not found(runlog, r'device was lost|d3d12 debug layer [(][0-9]+')"]},
+    {"press": "0:set=ray_tracing=5,0f:wait:90f", "shot": "rt-restored",
+     "expect": ["found(log, 'ray tracing: guides made')", "not screen.flat",
+                "not found(runlog, r'device was lost|d3d12 debug layer [(][0-9]+')"]}
+  ]
+}

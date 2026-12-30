@@ -1,7 +1,7 @@
 {
   "name": "volume",
   "after": "newgame.json",
-  "note": "The volumes (the settings file's volume, music_volume and effects_volume, percent of the game's own mix, 0 to 200; the SDK's mixer, audio::g_volume, g_stream_volume and g_buffer_volume; issue 24), in the first courtyard: telemetry's audio.energy, the output's samples squared and summed, over each step's frames. The ratios are taken on the fountain alone, the music at 0 (its loop plays on steadily where the music rises and falls): half the volume a quarter of the energy, 200% four times it, the sound effects at 200% the same; the music and the sound effects at 0 silence, the music alone some sound. The settings menu's Game page has the three sliders.",
+  "note": "The volumes (the settings file's volume, music_volume, movie_volume and effects_volume, percent of the game's own mix, 0 to 200; the SDK's mixer, audio::g_volume, g_stream_volume, g_movie_volume and g_buffer_volume; issue 24), in the first courtyard: telemetry's audio.energy, the output's samples squared and summed, over each step's frames. The ratios are taken on the fountain alone, the music at 0 (its loop plays on steadily where the music rises and falls): half the volume a quarter of the energy, 200% four times it, the sound effects at 200% the same; the music and the sound effects at 0 silence, the music alone some sound. The settings menu's Game page has four sliders.",
   "steps": [
     {
       "press": "0:set=music_volume=0,0f:wait:60f",
@@ -66,8 +66,8 @@
       ]
     },
     {
-      "press": "0:set=effects_volume=100,0f:wait:30f",
-      "note": "back to the game's own mix"
+      "press": "0:set=effects_volume=100,0:set=movie_volume=50,0f:wait:30f",
+      "note": "start the menu with a distinct movie volume"
     },
     {
       "press": "0f:l3+r3:5f,10f:wait:20f",
@@ -83,8 +83,24 @@
       "expect": [
         "'volume' in menu_controls",
         "'music' in menu_controls",
+        "'movievolume' in menu_controls",
         "'effects' in menu_controls"
       ]
+    },
+    {
+      "click": "movievolume",
+      "press": "0f:wait:15f",
+      "expect": ["'50%' in menu_texts"]
+    },
+    {
+      "menu_keys": ["Right"],
+      "press": "0f:wait:15f",
+      "expect": ["50 < saved.movie_volume <= 55", "saved.music_volume == 100", "saved.effects_volume == 100"]
+    },
+    {
+      "click": "Reset to defaults",
+      "press": "0f:wait:15f",
+      "expect": ["saved.movie_volume == 100", "saved.music_volume == 100", "saved.effects_volume == 100"]
     },
     {
       "click": "Close",

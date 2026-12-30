@@ -1,0 +1,9 @@
+{
+  "name": "frame-skip-near",
+  "after": "newgame.json",
+  "settings": {"frame_skip": true, "vsync": false},
+  "steps": [
+    {"press": "0f:wait:150f"},
+    {"press": "0f:wait:360f", "shot": "rate", "expect": ["58 <= step.fps <= 61", "(speed.shown - prev.speed.shown) / step.seconds >= 50"]}
+  ]
+}

@@ -264,6 +264,8 @@ AREAS_BY_SCENARIO = {
     "minimap": ("map", "hud", "settings-menu", "settings-file"),
     "hud-panel": ("hud", "devils"), "evo-crystals": ("devils",), "evo-crystals-usa": ("devils",),
     "skeleton-exp": ("devils", "combat"),
+    "health-limit": ("hud", "combat", "settings-menu"),
+    "player-options": ("settings-menu", "combat", "devils", "hud"),
     "hud-levelup": ("hud", "combat"), "levelup-text": ("hud", "text-pc", "widescreen"),
     "hud-boss": ("hud", "combat", "widescreen"), "shadow": ("shadows",), "texpack": ("texpack",),
     "texpack-drawn": ("texpack",), "texpack-live": ("texpack", "settings-menu"),
@@ -287,6 +289,10 @@ AREAS_BY_SCENARIO = {
     "camera-framing": ("camera", "view"), "lock-tilt": ("camera", "lockon", "input-pad", "input-keys-mouse"),
     "boom-fade": ("camera",), "sprint": ("input-pad",), "sprint-stays": ("input-pad",),
     "sprint-keys": ("input-keys-mouse",), "speed": ("speed", "input-pad", "hud"),
+    "frame-skip-key-order": ("settings-menu", "input-keys-mouse"), "frame-skip-r3-movie": ("movies",),
+    "frame-skip-fg": ("render-aa-upscale",),
+    "frame-skip-rt-menu": ("render-rt", "settings-menu"), "frame-skip-tap": ("settings-menu",),
+    "frame-skip": ("speed", "settings-menu"), "frame-skip-door": ("speed",), "frame-skip-movie": ("speed", "movies"),
     "speed-keys": ("speed", "input-keys-mouse"), "speed-door": ("speed",), "door-arrows": ("view",),
     "picture-edges": ("widescreen", "shadows", "render-aa-upscale"),
     "pillar-wide": ("widescreen", "view"), "settings-migrate": ("settings-file",),
@@ -340,6 +346,7 @@ AREAS_BY_SCENARIO = {
     "keys-capture": ("input-keys-mouse", "settings-menu", "language"), "keys-capture-held": ("input-keys-mouse", "settings-menu"),
     "settings-file": ("settings-file", "settings-menu"), "settings-file-folder": ("settings-file",),
     "taa": ("render-aa-upscale",), "wide-1610": ("widescreen", "hud"), "wide-ultra": ("widescreen", "hud"), "movies-hd": ("movies",),
+    "movie-volume": ("movies", "audio", "settings-file"),
     "movie-brightness": ("movies",), "subtitles": ("subtitles", "movies"), "volume": ("audio", "settings-menu"),
     "surface": ("texpack",), "aa": ("render-aa-upscale",), "aa-dlss": ("render-aa-upscale",),
     "fg": ("render-aa-upscale",), "dlss-linux": ("render-aa-upscale",), "fsr-linux": ("render-aa-upscale",),
@@ -389,6 +396,7 @@ PATH_AREAS = {
     "src/common/menu.cpp": ("settings-menu", "settings-file"), "src/common/movies.cpp": ("movies", "subtitles"),
     "src/common/minimap.cpp": ("map", "hud"), "src/common/minimap_model.h": ("map", "hud"),
     "src/common/new_game_plus.h": PLUS_AREAS,
+    "src/common/player_options.h": ("settings-menu", "combat", "devils", "hud", "saves"),
     "src/game/new_game_plus.cpp": PLUS_AREAS, "src/game_eu/new_game_plus.cpp": PLUS_AREAS,
     "src/common/native_quit.h": ("boot", "input-pad", "settings-menu", "language", "saves"),
     "src/common/quit_art.h": ("boot", "settings-menu", "language", "texpack"),
@@ -417,9 +425,12 @@ PATH_AREAS = {
     "tools/release/": ("install-update",), "tools/linux/": ("install-update", "render-aa-upscale"),
     "tools/xbe_icon.cpp": ("boot", "launcher"), "tools/extract_iso.ps1": ("discs", "install-update"),
     "tools/cvtest/cvtest.py": ("runner",), "tools/cvtest/suite.py": ("runner",), "tools/cvtest/judge.py": ("runner",),
+    "tools/cvtest/audio_rules.cpp": ("audio", "movies"),
     "tools/cvtest/new_game_plus.py": PLUS_AREAS, "tools/cvtest/feature_rules.cpp": PLUS_AREAS + ("map",),
     "tools/cvtest/title_loads.py": ("boot", "input-pad", "saves"),
     "tools/cvtest/devil_chart_cases.py": ("devils",),
+    "tools/cvtest/menu_key_order.py": ("speed", "settings-menu", "input-keys-mouse"),
+    "tools/cvtest/frame_cadence.cpp": ("speed",), "tools/cvtest/frame_cadence.py": ("speed",),
     "tools/cvtest/return_memory.py": ("boot", "input-pad", "saves"),
     "tools/cvtest/runner_check.py": ("runner",), "tools/cvtest/install.py": ("install-update", "discs"),
     "recomplauncher.json": ("install-update", "discs", "settings-file", "saves"),
@@ -607,6 +618,8 @@ def areas_of(test):
     """the row's areas: its scenario's (or its own, not a scenario), and translation with the Brazilian Portuguese pack"""
     stem = Path(test["scenario"]).stem if test.get("scenario") else None
     got = list(AREAS_BY_SCENARIO.get(stem, ()) if stem else AREAS_BY_ROW.get(test["name"], ()))
+    if test["name"].startswith("frame-skip-") and "speed" not in got:
+        got.append("speed")
     if (test.get("set", {}).get("translation") or "CV_MODS" in test.get("env", {})) and "translation" not in got:
         got.append("translation")
     return tuple(got)
@@ -721,7 +734,7 @@ def tests():
         # the status on Discord, a stand-in for its app played with (never one that runs on this PC)
         {"name": "presence", "cmd": [str(HERE / "presence_test.py")], "scenario":
          str(HERE / "scenarios" / "presence.json"), "needs": []},
-        {"name": "presence-eu", "cmd": [str(HERE / "presence_test.py"), *eu], "scenario":
+        {"name": "presence-eu", "cmd": [str(HERE / "presence_test.py"), *eu, "--override"], "scenario":
          str(HERE / "scenarios" / "presence.json"), "needs": ["eu"]},
         scenario("rooms", quick=True),
         scenario("rooms", *eu, test="rooms-eu"),
@@ -919,6 +932,9 @@ def tests():
                  test="evo-crystals-4x", needs=["eu", "save:user19eu"]),
         scenario("evo-crystals", *eu, "--set", "game_language=1", "--set", "evo_crystals=8",
                  test="evo-crystals-8x", needs=["eu", "save:user19eu"]),
+        scenario("player-options", needs=["save:user19eu"]),
+        scenario("health-limit"),
+        scenario("health-limit", *eu, "--set", "game_language=1", test="health-limit-eu", needs=["eu"]),
         # level 1 Skeletons give no EXP (issue 40): off, made live on, live off again, on both releases (the
         # skeleton is type 7 on both, with a base of its own)
         scenario("skeleton-exp", needs=["save:user19eu"]),
@@ -1084,6 +1100,28 @@ def tests():
         scenario("speed", *eu, "--set", "game_language=6", test="speed-eu-it", needs=["eu"]),
         scenario("speed-keys", platforms=["linux"]),
         # 1.9.2: a door at 2x, its transition's trail the door's, not the picture from when the speed-up came on
+        {"name": "frame-skip-cadence", "cmd": [str(HERE / "frame_cadence.py"), "--build", str(dev_build())], "quick": True, "needs": []},
+        {"name": "frame-skip-key-order", "cmd": [str(HERE / "menu_key_order.py")], "quick": True, "needs": []},
+        scenario("frame-skip-r3-movie", env={"XBE_SLOW_FRAME_MS": "25", "CV_FRAME_MS": "45"}),
+        scenario("frame-skip-rt-menu", needs=["vendor", "rtx"], platforms=["windows"],
+                 env={**folder_env("vendor", "CV_VENDOR_DIR"), "XBE_D3D12_DEBUG": "1", "XBE_FRAME_SKIP_TRACE": "1", "XBE_SLOW_FRAME_MS": "50", "CV_FRAME_MS": "70"}),
+        scenario("frame-skip-boundary", env={"XBE_FRAME_SKIP_TRACE": "1", "XBE_SLOW_FRAME_MS": "18", "CV_FRAME_MS": "45"}),
+        scenario("frame-skip-fg", needs=["vendor"], platforms=["windows"],
+                 env={**folder_env("vendor", "CV_VENDOR_DIR"), "CV_FRAME_MS": "45"}),
+        scenario("frame-skip-near", env={"XBE_SLOW_FRAME_MS": "17", "CV_FRAME_MS": "45"}),
+        scenario("frame-skip-tap", env={"XBE_SLOW_FRAME_MS": "50", "CV_FRAME_MS": "70"}),
+        *(scenario("frame-skip", *region, test="frame-skip" + suffix, needs=needs,
+                   env={"XBE_SLOW_FRAME_MS": "25", "CV_FRAME_MS": "45"})
+          for region, suffix, needs in (((), "", []), (eu, "-eu", ["eu"]))),
+        *(scenario(name, *region, "--set", "frame_skip=true", test=label + suffix, needs=needs + region_needs,
+                   env={"XBE_SLOW_FRAME_MS": "25", "CV_FRAME_MS": "45"})
+          for name, label, needs in (("frame-skip-door", "frame-skip-door", []), ("levelup-text", "frame-skip-levelup", []),
+                                     ("big-bang", "frame-skip-big-bang", ["save:user19eu"]),
+                                     ("pause-bars", "frame-skip-pause", []), ("save-grille", "frame-skip-save", ["textures"]))
+          for region, suffix, region_needs in (((), "", []), (eu, "-eu", ["eu"]))),
+        scenario("frame-skip-movie", "--set", "frame_skip=true", env={"XBE_SLOW_FRAME_MS": "25", "CV_FRAME_MS": "45"}),
+        scenario("subtitles", *eu, "--set", "frame_skip=true", test="frame-skip-subtitles-eu", needs=["eu"],
+                 env={"XBE_SLOW_FRAME_MS": "25", "CV_FRAME_MS": "45"}),
         scenario("speed-door"),
         scenario("speed-door", *eu, test="speed-door-eu", needs=["eu"]),
         # 1.9.2: the doors' arrows drawn with the draw distance and fog pushed out (1.8.4 to 1.9.1 hid them)
@@ -1254,6 +1292,8 @@ def tests():
           for code, language in (("de", 3), ("fr", 4), ("it", 6))),
         # 1.11.1: the volumes, the whole sound and the music and the sound effects apart (issue 24)
         scenario("volume"),
+        scenario("movie-volume"),
+        scenario("movie-volume", *eu, test="movie-volume-eu", needs=["eu"]),
         scenario("surface", needs=["materials"], env=folder_env("materials", "CV_TEXTURES")),
         scenario("aa", needs=["vendor"], env=folder_env("vendor", "CV_VENDOR_DIR"), platforms=["windows"]),
         scenario("aa-dlss", needs=["vendor", "rtx"], env=folder_env("vendor", "CV_VENDOR_DIR"), platforms=["windows"]),

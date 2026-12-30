@@ -1,0 +1,10 @@
+{
+  "name": "frame-skip-door",
+  "after": "newgame.json",
+  "steps": [
+    {"press": "0f:wait:120f", "shot": "start",
+     "expect": ["speed.times == 1", "frame - prev.frame > 1.5 * (speed.shown - prev.speed.shown)"]},
+    {"include": "door-trail.steps.json"},
+    {"until": "room != 1 and player.active and not loading", "timeout": 45}
+  ]
+}

@@ -33,6 +33,7 @@
 #include "common/keys.h"
 #include "common/marks.h"
 #include "common/native_quit.h"
+#include "common/player_options.h"
 #include "common/new_game_plus.h"
 #include "common/picture.h"
 #include "common/quit_art.h"
@@ -56,6 +57,7 @@ void KeysLoad(const std::string& setting, const std::string& value);  // keyboar
 
 // game settings beside the runtime's, in the settings file (game_info.cpp lists them)
 bool g_fps_counter = false;
+bool g_frame_skip = false;
 bool g_pause_on_focus_loss = true;
 extern bool g_discord_presence;  // presence.cpp
 void PresenceFrame();            // presence.cpp: pass on the switch and sample at most once a second
@@ -93,10 +95,8 @@ bool g_dlss_performance_k = true;  // only used with DLSS Performance on GeForce
 // how strongly ray tracing's bounce lighting shows, percent (gpu::g_rt_lighting_strength): 100 keeps each room as bright
 // as the game made it, its light from where the rays say; 0 none of it
 uint32_t g_rt_lighting = 100;
-// the volumes, percent of the game's own mix, 0 to 200 (the SDK's mixer: audio::g_volume, g_stream_volume and
-// g_buffer_volume): the whole sound, the music (the game's streams: its music and its movies' sound) and the sound
-// effects (the rest, the story scenes' voices too). The game played quiet, its music under its effects (issue 24)
-uint32_t g_volume = 100, g_music_volume = 100, g_effects_volume = 100;
+// Percent of the game's own mix, 0 to 200. The SDK routes music and movie streams independently.
+uint32_t g_volume = 100, g_music_volume = 100, g_movie_volume = 100, g_effects_volume = 100;
 // how much ray tracing does a frame (gpu::g_rt_quality): 0 low, 1 medium, 2 high, 3 path traced (High, and the lighting
 // as a path tracer's: two bounces at the frame's full size, the game's own light kept only an artists' share)
 uint32_t g_rt_quality = 3;
@@ -585,6 +585,9 @@ void DisplayTab(bool& save) {
     // no frame rate cap here: the game's logic steps once a frame, so it is held at the 60 it was made for
     Row("V-Sync", T("Off can tear and lowers input latency a little. The game runs at 60 FPS either way."));
     save |= Check("##vsync", &s.vsync);
+    Row(T("Frame skip"), T("Tries to keep gameplay at normal speed by drawing fewer frames when rendering is slow, for example with ray tracing. "
+                          "On Windows, frame generation can smooth the motion between them."));
+    save |= Check("##frameskip", &g_frame_skip);
     ImGui::EndTable();
     if (Section(T("WIDESCREEN"), "wide")) WidescreenRows(save);
     if (Section("HDR", "hdr")) {
@@ -925,6 +928,41 @@ void ViewTab(bool& save) {
     ImGui::EndTable();
 }
 
+void CheatRows() {
+    using namespace player_options;
+    if (!enabled || !Section(T("CHEATS"), "cheats")) return;
+    auto toggle = [](const char* label, const char* id, const char* help, std::atomic<bool>& option) {
+        Row(label, help);
+        bool value = option;
+        if (Check(id, &value)) option = value;
+    };
+    toggle(T("Infinite HP"), "##infinite_hp", T("Keeps the player's HP full."), health);
+    toggle(T("Infinite hearts"), "##infinite_hearts", T("Keeps the player's hearts full for subweapons."), hearts);
+    toggle(T("Infinite I.D. hearts"), "##infinite_devil", T("Keeps the summoned Innocent Devil's hearts full."), devil);
+    Row(T("EXP multiplier"), T("Multiplies EXP from defeated enemies for the player and the summoned Devil."));
+    unsigned times = multiplier;
+    if (Choice<unsigned>("##exp_multiplier", times, {1, 2, 5, 10}, {Raw("1x"), Raw("2x"), Raw("5x"), Raw("10x")}))
+        multiplier = times;
+
+    bool playing = GameplayHudVisible() && maximum != 0;
+    auto give = [playing](const char* label, const char* button, const char* id, Grant what, unsigned total, unsigned cap) {
+        ImGui::BeginDisabled(!playing || total >= cap || pending != Grant::None);
+        Row(label, T("Applies once per press during gameplay. Save to keep the increase."));
+        if (ImGui::Button(button)) pending = what;
+        Mark(id);
+        Track();
+        ImGui::EndDisabled();
+        if (playing) {
+            ImGui::SameLine();
+            ImGui::Text("%u", total);
+        }
+    };
+    give(T("Add gold"), "+10 000", "add_gold", Grant::Gold, gold, kMaxGold);
+    give(T("Increase max HP"), "+50", "add_hp", Grant::Health, maximum, kMaxHP);
+    ImGui::EndTable();
+    MenuText(T("Gold, EXP and max HP gains stay when you save."), true);
+}
+
 void GameTab(bool& save) {
     if (!Section(T("GENERAL"), "game")) return;
     Row(T("FPS counter"), T("Shows the frame rate in the corner."));
@@ -936,7 +974,14 @@ void GameTab(bool& save) {
                                    "profile, while the Discord app runs on this PC."));
         save |= Check("##discord", &g_discord_presence);
     }
+    Row(T("Cheat mode"), T("Turns on extra controls for this session. Turning it off resets the cheats."));
+    bool cheats = player_options::enabled;
+    if (Check("##cheats", &cheats)) {
+        if (cheats) player_options::enabled = true;
+        else player_options::Reset();
+    }
     ImGui::EndTable();
+    CheatRows();
     if (Section(T("SOUND"), "sound")) {
         auto percent = [](const char* id, uint32_t& v) {
             int pct = int(std::min<uint32_t>(v, 200));
@@ -947,8 +992,10 @@ void GameTab(bool& save) {
         };
         Row(T("Volume"), T("All of the game's sound. 100% is the game's own mix; up to 200% louder."));
         save |= percent("##volume", g_volume);
-        Row(T("Music"), T("The music, and the movies' sound, against the rest."));
+        Row(T("Music"), T("Background music during gameplay and in menus."));
         save |= percent("##music", g_music_volume);
+        Row(T("Movie volume"), T("All sound in pre-rendered movies, including dialogue and music."));
+        save |= percent("##movievolume", g_movie_volume);
         Row(T("Sound effects"), T("Everything else: the sounds and the voices of the story scenes."));
         save |= percent("##effects", g_effects_volume);
         ImGui::EndTable();
@@ -1160,6 +1207,7 @@ void Defaults() {
     d.release = s.release;  // the release the launcher plays: a choice of game files, not a setting
     s = d;
     g_fps_counter = false;
+    g_frame_skip = false;
     g_pause_on_focus_loss = true;
     g_discord_presence = true;
     g_button_layout = 0;
@@ -1167,6 +1215,7 @@ void Defaults() {
     g_devil_chart_progress = false;
     g_evo_crystals = 1;
     g_skeleton_no_exp = false;
+    player_options::Reset();
     g_ps2_stick = true;
     g_invert_camera_x = g_invert_camera_y = false;
     g_fov = 100;
@@ -1197,7 +1246,7 @@ void Defaults() {
     g_dlss_rr = true;
     g_dlss_performance_k = true;
     g_rt_lighting = 100;
-    g_volume = g_music_volume = g_effects_volume = 100;
+    g_volume = g_music_volume = g_movie_volume = g_effects_volume = 100;
     g_rt_quality = 3;
     g_translation_dub = true;  // the translation itself kept, a language as the game's
     g_menu_dragged = false;   // the menu at the screen's right again
@@ -1260,28 +1309,51 @@ bool Foreground() {
 
 bool Down(uint32_t vk) { return (GetAsyncKeyState(int(vk)) & 0x8000) != 0; }
 
-// render thread, each frame: the menu key's state is read rather than its messages, which an overlay or another
-// program's hotkey can take before the window sees them
-void PollKeys() {
-    static bool menu_was = false, escape_was = false;
-    // the key just taken, let go: looked at whether the menu is open or not (closed with it held, it kept the menu's
-    // key from opening the menu until the next wait)
-    if (g_wait.held && !Down(g_wait.held)) g_wait.held = 0;
-    bool fg = Foreground();
-    // a key waited for, or the one just taken still held: the menu's key and Escape are the wait's (KeyCapture)
-    bool waiting = g_wait.input >= 0 || g_wait.held;
-    bool menu = fg && Down(g_menu_key ? g_menu_key : VK_F10);
-    if (menu && !menu_was && !waiting && !native_quit::Active()) g_open = !g_open;
-    menu_was = menu;
-    bool escape = fg && Down(VK_ESCAPE);
-    if (escape && !escape_was && !waiting) {
-        if (native_quit::Active()) native_quit::Cancel();
-        else if (g_quit_asking) g_quit_asking = false;  // Quit game's question: No
-        else if (g_title_asking) g_title_asking = false;  // Return to title's: No
-        else g_open = false;
+// Only the window thread owns these edges. On Windows its low-priority timer also samples
+// foreground shortcuts that an overlay consumed. SDL keyboard state comes from its event queue.
+bool menu_key_down[256]{};
+uint32_t MenuVk() { return g_menu_key ? g_menu_key : uint32_t(VK_F10); }
+
+void MenuKeyState(uint32_t vk, bool down) {
+    if (vk >= 256) return;
+    bool& was = menu_key_down[vk];
+    bool pressed = down && !was;
+    was = down;
+    if (!pressed || (vk != MenuVk() && vk != VK_ESCAPE)) return;
+    if (vk == VK_ESCAPE && g_wait.input >= 0) {
+        g_wait.input = -1;
+        g_wait.refused = 0;
+        g_wait.held = VK_ESCAPE;
+        return;
     }
-    escape_was = escape;
+    if (g_wait.input >= 0 || g_wait.held) return;
+    if (vk == VK_ESCAPE && ImGui::GetCurrentContext() && ImGui::GetInputTextState(ImGui::GetActiveID())) return;
+    if (native_quit::Active()) {
+        if (vk == VK_ESCAPE) native_quit::Cancel();
+        return;
+    }
+    if (vk == MenuVk()) g_open = !g_open;
+    else if (g_quit_asking) g_quit_asking = false;
+    else if (g_title_asking) g_title_asking = false;
+    else g_open = false;
 }
+
+#ifdef _WIN32
+constexpr UINT_PTR kMenuKeyTimer = 0x434D;
+void PollMenuShortcuts(HWND window) {
+    if (!Foreground()) return;
+    const bool menu = Down(MenuVk()), escape = Down(VK_ESCAPE);
+    // Take the snapshot first, then check the queue. A press or release awaiting dispatch
+    // owns its edge, even if several UI frames passed while the window thread was busy.
+    MSG queued;
+    if (PeekMessageW(&queued, window, WM_KEYFIRST, WM_KEYLAST, PM_NOREMOVE)) return;
+    // When both shortcuts were intercepted between polls, a held Escape belongs to the
+    // closed menu. Record it before opening settings with the other key.
+    if (menu && escape && !g_open && MenuVk() != VK_ESCAPE) menu_key_down[VK_ESCAPE] = true;
+    MenuKeyState(MenuVk(), menu);
+    if (MenuVk() != VK_ESCAPE) MenuKeyState(VK_ESCAPE, escape);
+}
+#endif
 
 // an input's keys set, its two slots (keys.h), applied at once
 void SetInputKeys(int input, uint32_t first, uint32_t second) {
@@ -1341,8 +1413,6 @@ bool KeyCapture() {
             any |= d && k != VK_SHIFT && k != VK_CONTROL && k != VK_MENU;
             g_wait.down[k] = d;
         }
-        // Escape, not bindable itself, still stops the wait
-        if (g_wait.armed && Down(VK_ESCAPE) && !vk) vk = VK_ESCAPE;
         if (!g_wait.armed) {
             g_wait.armed = !any;  // the key or click that chose the slot let go first
             return false;
@@ -1852,6 +1922,9 @@ std::string MenuFont() {
 
 // the game window is up, before the first frame: the font, sized for the monitor
 void MenuWindow() {
+#ifdef _WIN32
+    SetTimer(static_cast<HWND>(app::Window()), kMenuKeyTimer, 16, nullptr);
+#endif
     std::lock_guard lock(app::UiLock());
     float scale = std::max(1.0f, app::Desktop().height / 1080.0f);
     ImGuiIO& io = ImGui::GetIO();
@@ -1884,15 +1957,43 @@ void MenuWindow() {
 }
 
 // window thread: the menu key and Escape are taken here so the host does nothing with them (F10 alone would put
-// the window in menu mode); PollKeys opens and closes the menu
+// the window in menu mode). Process the edge even if the next picture is several steps away
 extern std::atomic<bool> g_closing;  // keyboard.cpp
 
-bool MenuMessage(void*, uint32_t msg, uintptr_t wp, intptr_t, intptr_t* result) {
+bool MenuMessage(void* window, uint32_t msg, uintptr_t wp, intptr_t lp, intptr_t* result) {
     if (msg == WM_CLOSE) g_closing = true;
-    bool key = msg == WM_KEYDOWN || msg == WM_SYSKEYDOWN || msg == WM_KEYUP || msg == WM_SYSKEYUP;
-    if (key && (wp == VK_F10 || wp == g_menu_key || (wp == VK_ESCAPE && g_open))) {
+    if (msg == WM_ACTIVATE) {
+        std::lock_guard lock(app::UiLock());
+        const bool active = (wp & 0xffff) != WA_INACTIVE;
+        std::fill(std::begin(menu_key_down), std::end(menu_key_down), false);
+        if (MenuVk() < 256) menu_key_down[MenuVk()] = active && Down(MenuVk());
+        menu_key_down[VK_ESCAPE] = active && Down(VK_ESCAPE);
+        if (!active) {
+            g_wait.input = -1;
+            g_wait.held = 0;
+        }
+    }
+#ifdef _WIN32
+    if (msg == WM_TIMER && wp == kMenuKeyTimer) {
+        std::lock_guard lock(app::UiLock());
+        PollMenuShortcuts(static_cast<HWND>(window));
         *result = 0;
         return true;
+    }
+#endif
+    bool key = msg == WM_KEYDOWN || msg == WM_SYSKEYDOWN || msg == WM_KEYUP || msg == WM_SYSKEYUP;
+    if (key) {
+        std::lock_guard lock(app::UiLock());
+        bool own = wp == MenuVk() || (wp == VK_ESCAPE && (g_open || menu_key_down[VK_ESCAPE]));
+        bool down = msg == WM_KEYDOWN || msg == WM_SYSKEYDOWN;
+        if (wp < 256 && !(down && (lp & (1u << 30)))) {
+            MenuKeyState(uint32_t(wp), down);
+            if (!down && g_wait.held == wp) g_wait.held = 0;
+        }
+        if (own || wp == VK_F10) {
+            *result = 0;
+            return true;
+        }
     }
     // Alt as a key of the keyboard's (keys.h): not Windows' too, whose menu bar would take the keys after it
     if ((msg == WM_SYSKEYDOWN || msg == WM_SYSKEYUP) && wp == VK_MENU && (KeyBound(VK_LMENU) || KeyBound(VK_RMENU))) {
@@ -1906,6 +2007,7 @@ void SettingsWatch();  // keyboard.cpp
 
 // the settings the SDK's renderer reads: each frame, and before it starts (GameInit), as DLSS is chosen then
 void MenuToRenderer() {
+    app::g_frame_skip.store(g_frame_skip, std::memory_order_relaxed);
     // reflections are not offered: an older build's lighting and reflections (7) is lighting
     if (g_ray_tracing & 6) g_ray_tracing = 5;
     gpu::g_surface_depth.store(std::min<uint32_t>(g_surface_depth, 2), std::memory_order_relaxed);
@@ -1923,6 +2025,7 @@ void MenuToRenderer() {
     // and the SDK's mixer
     audio::g_volume.store(float(std::min<uint32_t>(g_volume, 200)) / 100.0f, std::memory_order_relaxed);
     audio::g_stream_volume.store(float(std::min<uint32_t>(g_music_volume, 200)) / 100.0f, std::memory_order_relaxed);
+    audio::g_movie_volume.store(float(std::min<uint32_t>(g_movie_volume, 200)) / 100.0f, std::memory_order_relaxed);
     audio::g_buffer_volume.store(float(std::min<uint32_t>(g_effects_volume, 200)) / 100.0f, std::memory_order_relaxed);
 }
 
@@ -1931,7 +2034,7 @@ void MenuUi(double fps) {
     PresenceFrame();
     MenuToRenderer();
     if (!g_scaled) return;
-    PollKeys();
+    if (g_wait.held && !Down(g_wait.held)) g_wait.held = 0;
     ImGuiIO& io = ImGui::GetIO();
     {
         std::lock_guard lock(g_click_m);
@@ -1944,9 +2047,16 @@ void MenuUi(double fps) {
     }
     if (g_fps_counter) {
         // with frame generation, the frames reaching the screen, and the game's own beside them
-        char text[64];
+        char text[128];
         app::FrameGenState fg = app::FrameGen();
-        if (fg.active && fg.shown_fps > fps + 1)
+        if (g_frame_skip) {
+            double drawn = gpu::g_drawn_fps.load(std::memory_order_relaxed);
+            if (fg.active && fg.shown_fps > drawn + 1)
+                std::snprintf(text, sizeof(text), "%.0f FPS (%.0f %s)  %s %.0f%%", fg.shown_fps, drawn,
+                              T("drawn FPS"), T("Game speed"), fps * 100 / 60);
+            else
+                std::snprintf(text, sizeof(text), "%.0f %s  %s %.0f%%", drawn, T("drawn FPS"), T("Game speed"), fps * 100 / 60);
+        } else if (fg.active && fg.shown_fps > fps + 1)
             std::snprintf(text, sizeof(text), "%.0f FPS (game %.0f)", fg.shown_fps, fps);
         else if (uint32_t times = app::Speed(); times > 1)  // sped up: one of each so many frames shown
             std::snprintf(text, sizeof(text), "%.0f FPS (game %.0f)", fps / times, fps);

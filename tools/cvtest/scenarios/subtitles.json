@@ -22,7 +22,8 @@
    "expect": [
     "wide.subs.draws == 0",
     "movies.serial == prev.movies.serial and movies.name == prev.movies.name",
-    "movies.changed - prev.movies.changed >= 20"
+    "movies.changed - prev.movies.changed >= 20",
+    "not settings.frame_skip or abs((frame - prev.frame) - (speed.shown - prev.speed.shown)) < 4"
    ]
   },
   {

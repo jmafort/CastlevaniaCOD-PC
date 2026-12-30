@@ -2,9 +2,9 @@ r"""Discord Rich Presence (src/common/presence.cpp) against a stand-in for the D
 socket (Linux) served here, scenarios/presence.json played, and what the game sent checked. Nothing reaches a Discord
 that runs on this PC: a game a test drives connects only to CV_PRESENCE_PIPE.
 
-usage: python -I tools/cvtest/presence_test.py [--build out/build/release] [--release eu]
+usage: python -I tools/cvtest/presence_test.py [--build out/build/release] [--release eu] [--override]
 
-  hello      the first message is the handshake, version 1 and the settings file's application ID
+  hello      each connection uses the project ID, or the ID in the settings file with --override
   title      the title screen is said before any play
   play       the first area with its level, on later connections too
   message    every update names the process, a start time that never moves and the picture, and nothing else
@@ -23,7 +23,8 @@ import time
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
-APP_ID = "12345678901234567"
+PROJECT_ID = "1587834108812197922"
+OVERRIDE_ID = "12345678901234567"
 WINDOWS = os.name == "nt"
 
 
@@ -138,12 +139,12 @@ class Discord(threading.Thread):
             self.error = f"{type(e).__name__}: {e}"
 
 
-def check(connections):
+def check(connections, app_id):
     """(case, problem or None) for each case"""
     out = {}
-    first = connections[0] if connections else []
-    hello = json.loads(first[0][2]) if first and first[0][1] == 0 else None
-    out["hello"] = None if hello == {"v": 1, "client_id": APP_ID} else f"the first message was {hello}"
+    hellos = [json.loads(c[0][2]) if c and c[0][1] == 0 else None for c in connections]
+    expected = {"v": 1, "client_id": app_id}
+    out["hello"] = None if hellos and all(h == expected for h in hellos) else f"expected {expected}, got {hellos}"
     updates = [[(t, json.loads(b)) for t, op, b in c if op == 1] for c in connections]
     said = [[(m["args"]["activity"]["details"], m["args"]["activity"].get("state")) for _, m in c] for c in updates]
     out["title"] = None if said and said[0] and said[0][0] == ("Title screen", None) else f"said first: {said[:1]}"
@@ -164,17 +165,23 @@ def check(connections):
 
 
 def main():
+    args = sys.argv[1:]
+    app_id = PROJECT_ID
+    if "--override" in args:
+        args.remove("--override")
+        app_id = OVERRIDE_ID
+        args += ["--set", "discord_application_id=" + json.dumps(app_id)]
     name = f"cv-presence-test-{os.getpid()}"
     if not WINDOWS:
         name = f"/tmp/{name}"
     discord = Discord((WindowsEnd if WINDOWS else LinuxEnd)(name))
     discord.start()
     r = subprocess.run([sys.executable, "-I", str(HERE / "cvtest.py"), str(HERE / "scenarios" / "presence.json"),
-                        *sys.argv[1:]], env=dict(os.environ, CV_PRESENCE_PIPE=name))
+                        *args], env=dict(os.environ, CV_PRESENCE_PIPE=name))
     time.sleep(0.5)
     if not WINDOWS:
         os.unlink(name)
-    out, said = check(discord.connections)
+    out, said = check(discord.connections, app_id)
     out["scenario"] = f"cvtest ended with {r.returncode}" if r.returncode else None
     out["discord"] = discord.error
     for case, problem in out.items():

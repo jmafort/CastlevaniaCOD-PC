@@ -1,0 +1,140 @@
+{
+  "name": "health-limit",
+  "after": "newgame.json",
+  "settings": {
+    "width": 960,
+    "height": 720,
+    "widescreen": false,
+    "menu_spread": false
+  },
+  "steps": [
+    {
+      "until": "player.exp == 22 and modal",
+      "poll_by": [
+        [
+          "player.exp == 0 and release == 'eu'",
+          "0:poke=B34630/999,0:poke=B34634/999,0:poke=B34638/999,0:poke=B3462C/22,0f:wait:3f"
+        ],
+        [
+          "player.exp == 0 and release == 'usa'",
+          "0:poke=B2CCD0/999,0:poke=B2CCD4/999,0:poke=B2CCD8/999,0:poke=B2CCCC/22,0f:wait:3f"
+        ]
+      ],
+      "poll": "0f:wait:3f",
+      "timeout": 8,
+      "why": "player",
+      "note": "The next ordinary level gain crosses 999 without any cheats enabled.",
+      "shot": "level-up",
+      "expect": [
+        "player.hp_max == 1014 and player.hp == player.hp_max"
+      ]
+    },
+    {
+      "until": "not modal and player.active",
+      "poll": "0f:a:4f,15f:wait:30f",
+      "timeout": 30
+    },
+    {
+      "press": "0f:wait:110f",
+      "shot": "hud",
+      "expect": [
+        "player.hp_max == 1014"
+      ]
+    },
+    {
+      "press": "0:start,75f:wait",
+      "shot": "pause",
+      "expect": [
+        "menu and player.hp_max == 1014",
+        "not screen.flat"
+      ]
+    },
+    {
+      "press": "0:b,0f:wait:75f",
+      "expect": [
+        "not menu and player.active"
+      ]
+    },
+    {
+      "until": "player.hp_max == 9999 and player.hp == 4892",
+      "poll_by": [
+        [
+          "release == 'usa'",
+          "0:poke=B2CCD0/9999,0:poke=B2CCD4/9999,0:poke=B2CCD8/4892,0f:wait:4f"
+        ],
+        [
+          "release == 'eu'",
+          "0:poke=B34630/9999,0:poke=B34634/9999,0:poke=B34638/4892,0f:wait:4f"
+        ]
+      ],
+      "timeout": 6
+    },
+    {
+      "press": "905f:start:4f,980f:b:4f,990f:wait:55f",
+      "shot": "limit",
+      "note": "Reopen and close the pause menu to show the HUD after it finishes counting up. Now the four-digit HP pair must fit on the bar in 4:3. Orange fill stops about halfway across.",
+      "find": {
+        "digits": {
+          "box": [
+            0.53,
+            0.088,
+            0.677,
+            0.109
+          ],
+          "min": [
+            165,
+            165,
+            165
+          ],
+          "max": [
+            255,
+            255,
+            255
+          ]
+        },
+        "filled": {
+          "box": [
+            0.16,
+            0.091,
+            0.302,
+            0.102
+          ],
+          "min": [
+            210,
+            105,
+            0
+          ],
+          "max": [
+            255,
+            240,
+            138
+          ]
+        },
+        "empty": {
+          "box": [
+            0.364,
+            0.091,
+            0.5,
+            0.102
+          ],
+          "min": [
+            210,
+            105,
+            0
+          ],
+          "max": [
+            255,
+            240,
+            138
+          ]
+        }
+      },
+      "expect": [
+        "player.hp == 4892 and player.hp_max == 9999",
+        "screen.find.digits and screen.find.digits.n > 120",
+        "screen.find.filled and screen.find.filled.n > 250",
+        "not screen.find.empty or screen.find.empty.n < 10"
+      ]
+    }
+  ]
+}

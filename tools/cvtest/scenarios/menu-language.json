@@ -23,6 +23,8 @@
       "stop_on_fail": false,
       "expect": [
         "'mode' in menu_controls",
+        "'frameskip' in menu_controls",
+        "{'en': 'Frame skip', 'pt-BR': 'Pular quadros', 'es': 'Salto de fotogramas', 'it': 'Salto dei fotogrammi', 'ru': 'Пропуск кадров', 'fr': 'Saut d’images', 'de': 'Bilder überspringen'}[(saved.launcher_language or 'en')] in menu_texts",
         "menu_text_overflow == 0",
         "{'en': 'Display', 'pt-BR': 'Tela', 'es': 'Pantalla', 'it': 'Schermo', 'ru': 'Экран', 'fr': 'Affichage', 'de': 'Anzeige'}[(saved.launcher_language or 'en')] in menu_texts",
         "{'en': 'SCREEN', 'pt-BR': 'TELA', 'es': 'PANTALLA', 'it': 'SCHERMO', 'ru': 'ЭКРАН', 'fr': 'ÉCRAN', 'de': 'BILDSCHIRM'}[(saved.launcher_language or 'en')] in menu_texts",
@@ -65,6 +67,8 @@
         "menu_text_overflow == 0",
         "{'en': 'Game', 'pt-BR': 'Jogo', 'es': 'Juego', 'it': 'Gioco', 'ru': 'Игра', 'fr': 'Jeu', 'de': 'Spiel'}[(saved.launcher_language or 'en')] in menu_texts",
         "{'en': 'SOUND', 'pt-BR': 'SOM', 'es': 'SONIDO', 'it': 'AUDIO', 'ru': 'ЗВУК', 'fr': 'SON', 'de': 'TON'}[(saved.launcher_language or 'en')] in menu_texts",
+        "'movievolume' in menu_controls",
+        "{'en': 'Movie volume', 'pt-BR': 'Volume das cinemáticas', 'es': 'Volumen de las cinemáticas', 'it': 'Volume dei filmati', 'ru': 'Громкость роликов', 'fr': 'Volume des cinématiques', 'de': 'Filmlautstärke'}[(saved.launcher_language or 'en')] in menu_texts",
         "(saved.launcher_language or 'en') == 'en' or 'SOUND' not in menu_texts",
         "screen.ask.answer == 'clean'"
       ],
@@ -76,6 +80,10 @@
         }
       }
     },
+    {"click": "cheats", "press": "0f:wait:15f", "shot": "cheats",
+     "expect": ["menu_text_overflow == 0", "'add_gold.off' in menu_controls and 'add_hp.off' in menu_controls",
+                "{'en': 'Cheat mode', 'pt-BR': 'Modo trapaça', 'es': 'Modo trucos', 'it': 'Modalità trucchi', 'ru': 'Режим читов', 'fr': 'Mode triche', 'de': 'Cheat-Modus'}[(saved.launcher_language or 'en')] in menu_texts"]},
+    {"click": "cheats", "press": "0f:wait:10f", "expect": ["'add_gold' not in menu_controls"]},
     {"press": "0:menuscroll,0f:wait:10f", "shot": "devil-chart-setting",
      "expect": ["menu_scroll > 0", "menu_text_overflow == 0", "'devil_chart_progress' in menu_controls"]},
     {"press": "0:menumouse=devil_chart_progress/left,0f:wait:20f", "shot": "devil-chart-help",

@@ -1,0 +1,25 @@
+{
+  "name": "frame-skip-fg",
+  "after": "newgame.json",
+  "vendor": true,
+  "needs": ["env:CV_VENDOR_DIR"],
+  "platforms": ["windows"],
+  "settings": {"frame_skip": true, "frame_generation": 1, "vsync": false, "antialiasing": 1, "upscaling": 0},
+  "env": {"XBE_FRAME_SKIP_TRACE": "1", "XBE_SLOW_FRAME_MS": "17"},
+  "steps": [
+    {"press": "0f:wait:180f", "shot": "before", "expect": ["fg.kind == 1", "fg.active"]},
+    {"press": "0f:rs=0.7/0:320f", "shot": "pan",
+     "note": "The game needs to advance at normal speed and retain original pictures during a turn even when interpolation is available.",
+     "differs": {"before": ["before", 0.1, 0.1, 0.9, 0.8]},
+     "expect": ["screen.differs.before > 5", "fg.active", "fg.shown_fps > 85", "58 <= step.fps <= 61",
+                "45 <= (speed.shown - prev.speed.shown) / step.seconds <= 59",
+                "cadence_gpu_p95(timed) < 1000 / 30", "cadence_switches(timed) == 0", "max(cadence_gaps(timed)) <= 2"]},
+    {"press": "0:set=upscaling=1,0f:rs=0.7/0:160f",
+     "expect": ["aa.kind == 1", "aa.drawn[0] < aa.output[0]", "fg.active"]},
+    {"press": "0:set=upscaling=0,0f:rs=0.7/0:160f", "expect": ["aa.drawn == aa.output"]},
+    {"press": "0f:rs=0.7/0:320f", "shot": "return",
+     "note": "After restoring the same output with a different internal resolution, check speed and spacing again.",
+     "expect": ["fg.active", "58 <= step.fps <= 61", "(speed.shown - prev.speed.shown) / step.seconds >= 45",
+                "cadence_gpu_p95(timed) < 1000 / 30", "cadence_switches(timed) == 0"]}
+  ]
+}

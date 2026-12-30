@@ -1,0 +1,12 @@
+{
+  "name": "frame-skip-boundary",
+  "after": "newgame.json",
+  "settings": {"frame_skip": true, "vsync": false},
+  "steps": [
+    {"press": "0f:wait:150f"},
+    {"press": "0f:rs=0.7/0:480f", "shot": "pan",
+     "note": "A small shortfall should cost an occasional picture while rotating, even when the generator is active.",
+     "expect": ["58 <= step.fps <= 61", "(speed.shown - prev.speed.shown) / step.seconds >= 45",
+                "cadence_switches(timed) <= 1", "not screen.flat"]}
+  ]
+}

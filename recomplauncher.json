@@ -372,6 +372,23 @@
       ]
     },
     {
+      "id": "movie_volume",
+      "label": "Movie volume",
+      "group": "Audio",
+      "defaults": { "movie_volume": "100" },
+      "choices": [
+        { "label": "0%", "set": { "movie_volume": "0" } },
+        { "label": "25%", "set": { "movie_volume": "25" } },
+        { "label": "50%", "set": { "movie_volume": "50" } },
+        { "label": "75%", "set": { "movie_volume": "75" } },
+        { "label": "100%", "set": { "movie_volume": "100" } },
+        { "label": "125%", "set": { "movie_volume": "125" } },
+        { "label": "150%", "set": { "movie_volume": "150" } },
+        { "label": "175%", "set": { "movie_volume": "175" } },
+        { "label": "200%", "set": { "movie_volume": "200" } }
+      ]
+    },
+    {
       "id": "effects_volume",
       "label": "Sound effects",
       "group": "Audio",

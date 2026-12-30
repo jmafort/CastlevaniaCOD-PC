@@ -1,7 +1,7 @@
 {
   "name": "presence",
   "after": "newgame.json",
-  "settings": {"discord_application_id": "12345678901234567", "launcher_language": "en"},
+  "settings": {"launcher_language": "en"},
   "note": "Discord Rich Presence (src/common/presence.cpp) as the game's state reads: the first area and level, the pause menu, other areas by warps, one with no name, and its switch in the settings menu. No Discord: a game a test drives connects only to CV_PRESENCE_PIPE, which presence_test.py plays this with.",
   "steps": [
     {"until": "presence.state == 'Lv 1'", "timeout": 20, "poll": "30f:wait",
@@ -22,7 +22,7 @@
     {"click": "discord", "press": "0f:wait:120f",
      "expect": ["saved.discord_presence == False", "not presence.on", "presence.sent == ['', '']"]},
     {"click": "discord", "press": "0f:wait:10f",
-     "expect": ["saved.discord_presence == True", "presence.on", "saved.discord_application_id == '12345678901234567'"]},
+     "expect": ["saved.discord_presence == True", "presence.on", "saved.discord_application_id == settings.discord_application_id"]},
     {"click": "Close", "press": "0f:wait:180f", "expect": ["not settings_menu"]}
   ]
 }

@@ -691,6 +691,8 @@ public:
     // in memory, so Replace sees it. The European release decodes every other frame of its movies into a target
     // (83768000), which through 1.10.2 drew as the game's own frame at the game's size between the HD ones at Fit's or
     // Fill's: the picture flickered between the two (issue 17)
+    bool Playing() const { return active_.load(std::memory_order_relaxed); }
+
     bool GuestPicture(const gpu::TextureDesc& d) {
         if (!MovieTexture(d)) return false;
         std::lock_guard lock(m_);
@@ -907,7 +909,7 @@ private:
     std::map<std::string, Movie> movies_;
     std::mutex m_;
     std::string name_;
-    bool active_ = false;
+    std::atomic<bool> active_{false};
     uint64_t frames_ = 0, last_ = 0;  // the game's frames, and the one the movie's last frame came in
     uint32_t frame_ = UINT32_MAX, serial_ = 0, matched_ = 0, made_ = 0, late_ = 0;
     uint32_t uploads_ = 0, changed_ = 0, original_ = 0, made_frame_ = 0;  // tests' (Telemetry)
@@ -929,6 +931,7 @@ void MoviesInit() {
 }
 void MoviesFrame(uint64_t presents) { g_movies.Frame(presents); }
 uint64_t MoviesReplace(const gpu::TextureDesc& d, const uint8_t* guest) { return g_movies.Replace(d, guest); }
+bool MoviesPlaying() { return g_movies.Playing(); }
 bool MoviesGuestPicture(const gpu::TextureDesc& d) { return g_movies.GuestPicture(d); }
 bool MoviesBrighten(const gpu::TextureDesc& d) { return g_movies.Brighten(d); }
 bool MoviesOwn(uint64_t id) { return (id & kTag) != 0; }

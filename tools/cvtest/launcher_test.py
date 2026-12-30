@@ -439,7 +439,12 @@ def navigation(build):
         check("volume back to 100", lambda: settings(pkg).get("volume") == 100)
         press("RightArrow", "volume")
         check("fine adjustment", lambda: settings(pkg).get("volume") == 101)
-        for control in ("music", "effects", "fps", "pause", "discord"):
+        press("GamepadDpadDown", "music")
+        press("GamepadDpadDown", "movievolume")
+        press("GamepadDpadLeft", "movievolume")
+        check("movie volume alone changes", lambda: settings(pkg).get("movie_volume") == 96 and
+              settings(pkg).get("music_volume") == 100 and settings(pkg).get("volume") == 101)
+        for control in ("effects", "fps", "pause", "discord"):
             press("GamepadDpadDown", control)
         press("GamepadFaceDown", "discord")
         check("Discord off, custom ID kept", lambda: settings(pkg).get("discord_presence") is False and
@@ -621,6 +626,7 @@ def main():
     set_settings(pkg, release=EU, dlss_ray_reconstruction=False, dlss_performance_preset_k=False)
     errors = []
     checks = [("display", "mode.1", "display_mode", "borderless"), ("display", "mode.2", "display_mode", "windowed"),
+              ("display", "frameskip", "frame_skip", True),
               ("graphics", "scale.0", "render_percent", 50), ("graphics", "aniso.3", "anisotropic_filtering", 8),
               ("display", "wide.0", "widescreen", False), ("display", "minimap", "minimap", True),
               ("display", "wide.2", "widescreen_aspect", 1610),
@@ -646,7 +652,7 @@ def main():
         errors.append("Reset to defaults did not put render_percent back")
     s = settings(pkg)
     for key, value in (("display_mode", "borderless"), ("widescreen", True), ("widescreen_aspect", 169),
-                       ("minimap", False), ("render_percent", 100), ("dlss_ray_reconstruction", True), ("dlss_performance_preset_k", True),
+                       ("minimap", False), ("render_percent", 100), ("dlss_ray_reconstruction", True), ("dlss_performance_preset_k", True), ("frame_skip", False),
                        ("anisotropic_filtering", 0), ("fps_counter", False), ("evo_crystals", 1), ("button_layout", 0),
                        ("sprint_stays", False), ("devil_chart_progress", False), ("skeleton_no_exp", False),
                        ("launcher_language", "en"), ("release", EU)):
@@ -750,19 +756,23 @@ def main():
                           "action that had one, Escape and the menu's key not taken, cleared by a right-click, put back "
                           "by Default keys and Reset to defaults (keys-taken.png, keys-changed.png)", errors))
 
-    # 1.11.1: the volumes on the Game page, percent of the game's own mix from 0 to 200 (volume, music_volume and
-    # effects_volume, as the game reads them): a click three quarters along a slider's track sets it to about 150
+    # Set movies lower than music to catch linked sliders.
     errors = []
     la = Launcher(pkg, env, out, ["--page", "game"])
-    volumes = (("volume", "volume"), ("music", "music_volume"), ("effects", "effects_volume"))
+    volumes = (("volume", "volume"), ("music", "music_volume"), ("movievolume", "movie_volume"),
+               ("effects", "effects_volume"))
     for control, key in volumes:
-        rect = la.control(control)
+        rect = la.focus_slider(control)
         if not rect:
             errors.append(f"{control}: not on the Game page")
             continue
-        click_at(la.win, rect, 0.75)
-        if not wait(lambda: 140 <= (settings(pkg).get(key) or 0) <= 160, 4):
-            errors.append(f"{control} clicked three quarters along: {key} saved as {settings(pkg).get(key)}")
+        target = 50 if key == "movie_volume" else 150
+        click_at(la.win, rect, target / 200)
+        if not wait(lambda: abs((settings(pkg).get(key) or 0) - target) <= 10, 4):
+            errors.append(f"{control} near {target}%: {key} saved as {settings(pkg).get(key)}")
+    saved = settings(pkg)
+    if not 140 <= saved.get("music_volume", 0) <= 160 or not 40 <= saved.get("movie_volume", 0) <= 60:
+        errors.append("Music and Movie volume did not keep independent values")
     la.shot("volumes")
     if not la.set_by_click("Reset to defaults", lambda: all(settings(pkg).get(k) == 100 for _, k in volumes)):
         errors.append(f"Reset to defaults: {[settings(pkg).get(k) for _, k in volumes]}")
