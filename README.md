@@ -361,6 +361,10 @@ On Windows they are decoded by Windows' own Media Foundation, on the graphics ca
 Windows lack it until Microsoft's Media Feature Pack is installed. On Linux FFmpeg decodes them, from the release's
 `lib`.
 
+With **Pause on focus loss** enabled, you can minimize the game during a movie and return to the same point.
+The picture, dialogue and subtitles resume together. Turn this setting off to keep the movie playing while you
+use another window. This works with both the original movies and the HD pack.
+
 ## Translations
 
 Optional. The game has English and Japanese (the European release French, German, Spanish and Italian too); fans have
