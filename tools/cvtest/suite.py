@@ -395,6 +395,7 @@ PATH_AREAS = {
     "src/common/shader_warmup.cpp": ("boot", "shader-cache"),
     "src/common/keyboard.cpp": ("input-pad", "input-keys-mouse", "speed", "settings-menu", "runner"),
     "src/common/menu.cpp": ("settings-menu", "settings-file"), "src/common/movies.cpp": ("movies", "subtitles"),
+    "src/common/movie_clock.h": ("movies", "audio", "subtitles", "input-pad"),
     "src/common/minimap.cpp": ("map", "hud"), "src/common/minimap_model.h": ("map", "hud"),
     "src/common/new_game_plus.h": PLUS_AREAS,
     "src/common/player_options.h": ("settings-menu", "combat", "devils", "hud", "saves"),
