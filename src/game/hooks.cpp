@@ -62,6 +62,22 @@ X86_FUNC(CV_HOOK(CV_TEXT)) {
     ctx.eax = TranslatedText(base, id, ctx.eax);
 }
 
+// The movie decoder measures elapsed time in 60 Hz fields. Change only the count
+// returned to that caller. The device, its interrupts and the field type stay untouched.
+uint32_t MovieField(uint32_t field);
+X86_EXTERN_FUNC(CV_ORIGINAL(CV_DISPLAY_FIELD));
+X86_FUNC(CV_HOOK(CV_DISPLAY_FIELD)) {
+    uint32_t caller, status;
+    std::memcpy(&caller, base + ctx.esp, 4);
+    std::memcpy(&status, base + ctx.esp + 4, 4);
+    CV_ORIGINAL(CV_DISPLAY_FIELD)(ctx, base);
+    if (caller != CV_PICK(0x003FF99D, 0x00401E9D)) return;
+    uint32_t field;
+    std::memcpy(&field, base + status + 4, 4);
+    field = MovieField(field);
+    std::memcpy(base + status + 4, &field, 4);
+}
+
 // The camera's matrices, made again when the camera changed (a PS2 style libvu0 camera: sceVu0ViewScreenMatrix and
 // clip matrices). Widescreen draws more at the sides (widescreen.cpp), so the clip data objects are culled against
 // is made wider by the same 4:3 to 16:9 (or 16:10); the matrices the scene is drawn with are left alone.

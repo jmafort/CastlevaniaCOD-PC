@@ -857,6 +857,7 @@ bool MenuOpen();                     // menu.cpp
 void MenuToggle();                   // menu.cpp
 void MenuWindow();                   // menu.cpp
 extern bool g_pause_on_focus_loss;   // menu.cpp
+void MoviesPause();                  // movies.cpp
 extern bool g_ps2_stick;             // menu.cpp
 extern bool g_invert_camera_x;       // menu.cpp
 extern bool g_invert_camera_y;       // menu.cpp
@@ -1393,6 +1394,7 @@ void KeyboardPad(int port, input::Pad& p) {
         RumbleFrame(port, true);  // the motors run until set again: they stop with the game
         // and the sound: the mixer goes on by itself, so a looped sound (the courtyard's fountain) played on
         audio::g_paused = true;
+        MoviesPause();
         LOGR("pause: the window is not in front, the game waits for it");
         auto from = Clock::now();
         while (!PauseFocused() && !g_closing && IsWindow(g_hwnd)) Sleep(50);

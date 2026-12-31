@@ -1,0 +1,26 @@
+{
+  "name": "movie-focus",
+  "after": "title-new.json",
+  "note": "Issue 55. Skip the crawl, then lose focus during the second film. In this passage the picture changes every movie frame and the soundtrack is continuous. A 4 s pause used to put the picture and subtitles about 120 frames ahead of the voice.",
+  "env": {"CV_TEST_FOCUS": "shown"},
+  "settings": {"pause_on_focus_loss": true, "game_language": 1, "volume": 100, "movie_volume": 100},
+  "telemetry": 3,
+  "steps": [
+    {"until": "movies.name == 'st00_00' and movies.changed >= 10", "poll": "0f:wait:5f", "timeout": 60},
+    {"press": "0f:wait:120f"},
+    {"press": "0f:start:5f,5f:wait:30f"},
+    {"until": "movies.name == 'st01_00' and movies.changed >= 10", "poll": "0f:wait:5f", "timeout": 40},
+    {"press": "0f:wait:120f", "expect": ["movies.name == 'st01_00'", "audio.loud > prev.audio.loud"]},
+    {"press": "0:blur=400/4000,0f:wait:240f", "expect": [
+      "found(runlog, 'pause: in front again')",
+      "movies.name == 'st01_00' and movies.serial == prev.movies.serial",
+      "movies.changed - prev.movies.changed > 90",
+      "abs((movies.changed - prev.movies.changed) - (audio.loud - prev.audio.loud) / 1600) < 10"
+    ]},
+    {"until": "wide.subs.draws > 0", "poll": "0f:wait:5f", "timeout": 45,
+     "poll_by": [["movies.changed < 540", "0f:wait:120f"], ["movies.changed < 645", "0f:wait:30f"]],
+     "note": "The first English subtitle appears around movie frame 685. Let playback run until near that line. Each poll holds the game at a pad read while audio continues.",
+     "expect": ["abs(prev.movies.changed + (movies.audio_frames - prev.movies.audio_frames) / 1600 - 685) < 12"]},
+    {"press": "0f:wait:10f", "expect": ["movies.name == 'st01_00'", "wide.subs.draws > 0"]}
+  ]
+}

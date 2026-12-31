@@ -23,6 +23,7 @@
 #define CV_PASTE_(a, b) a##b
 
 // functions, by their 8 hex digits
+#define CV_DISPLAY_FIELD CV_PICK(003B7B20, 003BA010)   // D3DDevice_GetDisplayFieldStatus, read by the XMV decoder
 #define CV_CAMERA_MATRICES CV_PICK(00012CD0, 00012D70)  // the camera's matrices made again (hooks.cpp)
 #define CV_LAMENT_FLAG CV_PICK(0033E1D0, 0033FD60)      // flag 0x30008006's reader (hooks.cpp)
 #define CV_NAME_CODE CV_PICK(002F7030, 002F87E0)        // a new game's name looked up in the name codes (hooks.cpp)

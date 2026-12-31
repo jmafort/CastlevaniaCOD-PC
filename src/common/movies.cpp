@@ -72,6 +72,8 @@ extern "C" {
 #include <toml++/toml.hpp>
 
 #include "app/app.h"
+#include "audio/audio.h"
+#include "common/movie_clock.h"
 #include "core/log.h"
 #include "gpu/ext.h"
 #include "kernel/kernel.h"
@@ -731,21 +733,32 @@ public:
         return serial_;
     }
 
+    void Pause() {
+        std::lock_guard lock(m_);
+        clock_.Pause();
+    }
+
+    uint32_t Field(uint32_t field) {
+        std::lock_guard lock(m_);
+        return clock_.Field(field, audio::g_movie_frames.load(std::memory_order_relaxed), audio::g_paused.load());
+    }
+
     // telemetry's "movies" (telemetry.cpp): the movie playing (its name, empty when none) and the frames drawn from its
     // HD video so far (hd_frames: distinct frames made); for tests, since the movie started: serial (each start adds
     // one), pack (the pack has an HD version of it), hd_on (g_hd_movies), uploads (frames of its the game uploaded),
     // changed (those whose picture differed from the one before), original (those drawn as the game's own: no HD
     // version, HD movies off or the decoder failed), frame (the original's frame the last upload matched, the movie's
     // time in frames at 29.97 a second; -1 none: no HD version to match against) and hd_frame (the last HD frame made,
-    // -1 none)
+    // -1 none), audio_frames (48 kHz output frames mixed from movie streams since startup)
     std::string Telemetry() {
         std::lock_guard lock(m_);
         char b[320];
         std::snprintf(b, sizeof(b),
                       "\",\"hd_frames\":%u,\"serial\":%u,\"pack\":%s,\"hd_on\":%s,\"uploads\":%u,\"changed\":%u,"
-                      "\"original\":%u,\"frame\":%d,\"hd_frame\":%d}",
+                      "\"original\":%u,\"frame\":%d,\"hd_frame\":%d,\"audio_frames\":%llu}",
                       made_, serial_, active_ && Current() ? "true" : "false", g_hd_movies ? "true" : "false", uploads_,
-                      changed_, original_, frame_ == UINT32_MAX ? -1 : int(frame_), made_ ? int(made_frame_) : -1);
+                      changed_, original_, frame_ == UINT32_MAX ? -1 : int(frame_), made_ ? int(made_frame_) : -1,
+                      static_cast<unsigned long long>(audio::g_movie_frames.load(std::memory_order_relaxed)));
         return "{\"name\":\"" + (active_ ? name_ : std::string()) + b;
     }
 
@@ -808,6 +821,7 @@ private:
     }
 
     void Start() {
+        clock_ = {};
         decoder_.reset();
         active_ = true;
         last_ = frames_;
@@ -910,6 +924,7 @@ private:
     std::mutex m_;
     std::string name_;
     std::atomic<bool> active_{false};
+    cv::MovieClock clock_;
     uint64_t frames_ = 0, last_ = 0;  // the game's frames, and the one the movie's last frame came in
     uint32_t frame_ = UINT32_MAX, serial_ = 0, matched_ = 0, made_ = 0, late_ = 0;
     uint32_t uploads_ = 0, changed_ = 0, original_ = 0, made_frame_ = 0;  // tests' (Telemetry)
@@ -939,6 +954,8 @@ std::string MoviesJson() { return g_movies.Telemetry(); }
 std::shared_ptr<const gpu::Replacement> MoviesReplaced(uint64_t id) { return g_movies.Replaced(id); }
 bool MoviesPictureRows(const gpu::TextureDesc& d, float& top, float& bottom) { return g_movies.PictureRows(d, top, bottom); }
 uint32_t MoviesSerial() { return g_movies.Serial(); }
+void MoviesPause() { g_movies.Pause(); }
+uint32_t MovieField(uint32_t field) { return g_movies.Field(field); }
 bool MoviesScale(const gpu::TextureDesc& d, float squeeze, float qx, float qy, float& sx, float& sy) {
     return g_movies.Scale(d, squeeze, qx, qy, sx, sy);
 }

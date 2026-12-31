@@ -7,6 +7,7 @@
 #include <vector>
 
 #include "common/minimap_model.h"
+#include "common/movie_clock.h"
 #include "common/native_quit.h"
 #include "common/new_game_plus.h"
 #include "common/picture.h"
@@ -15,6 +16,53 @@
 #include "common/quit_art.h"
 
 namespace {
+
+void MovieClockRules() {
+    cv::MovieClock clock;
+    // No audio device, including a pause entirely between decoder polls.
+    assert(clock.Field(900, 0, false) == 900);
+    assert(clock.Field(904, 0, false) == 904);
+    clock.Pause();
+    clock.Pause();  // more than one pad reader may observe the same focus loss
+    assert(clock.Field(1144, 0, false) == 904);
+    assert(clock.Field(1146, 0, false) == 906);
+
+    // A new film takes its own origin. 10 ms mixer blocks must not jitter a
+    // steady display, even when the 32-bit hardware count wraps.
+    clock = {};
+    constexpr uint32_t start = UINT32_MAX - 3;
+    constexpr uint64_t base = 12345678901ull;
+    for (unsigned i = 0; i <= 60; ++i)
+        assert(clock.Field(start + i, base + (i * 5 / 3) * 480, false) == start + i);
+    clock.Pause();
+    assert(clock.Field(start + 75, base + 48000, true) == start + 60);
+    assert(clock.Field(start + 295, base + 48000, true) == start + 60);
+    assert(clock.Field(start + 302, base + 49600, false) == start + 62);
+    clock.Pause();
+    assert(clock.Field(start + 542, base + 49600, false) == start + 62);
+    assert(clock.Field(start + 543, base + 50400, false) == start + 63);
+
+    // Either device can lag. Bound the error without going backwards.
+    for (uint32_t step : {760u, 840u}) {
+        clock = {};
+        uint32_t previous = 0;
+        for (uint32_t i = 0; i <= 3600; ++i) {
+            uint32_t field = clock.Field(i, i * step, false);
+            uint32_t target = (i * step + 400) / 800;
+            assert(field >= previous && field <= target + 2 && field + 2 >= target);
+            previous = field;
+        }
+    }
+    clock = {};
+    clock.Field(0, 0, false);
+    clock.Field(2, 1600, false);
+    for (unsigned i = 3; i <= 12; ++i) assert(clock.Field(i, 1600, false) <= 4);
+    assert(clock.Field(13, 1760, false) == 4);
+    for (unsigned i = 14; i <= 40; ++i) clock.Field(i, 1760, false);
+    auto tail = clock.Field(41, 1760, false);
+    assert(tail > 4 && clock.Field(43, 1760, false) == tail + 2);
+    assert(clock.Field(45, 3360, false) == tail + 4);
+}
 
 void PlayerRules() {
     using namespace player_options;
@@ -528,6 +576,7 @@ void PresenceRules() {
 }  // namespace
 
 int main() {
+    MovieClockRules();
     PlayerRules();
     SaveRules();
     BalanceRules();
@@ -537,5 +586,5 @@ int main() {
     PictureRules();
     MapRules();
     PresenceRules();
-    std::puts("Player options, New Game+, title cursor, Quit artwork, picture, minimap and Discord status rules passed");
+    std::puts("Movie clock, player options, New Game+, title cursor, Quit artwork, picture, minimap and Discord status rules passed");
 }

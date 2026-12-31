@@ -6,6 +6,8 @@
 
 int main() {
     using namespace audio;
+    assert(MovieStream(true, 6));
+    assert(!MovieStream(false, 6) && !MovieStream(true, 2) && !MovieStream(true, 1));
     assert(VoiceVolume(true, 6) == 1.0f);
     g_stream_volume = 0.0f;
     g_movie_volume = 0.5f;

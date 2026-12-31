@@ -2376,7 +2376,7 @@ index 0000000..9cef91b
 +}  // namespace app::icon
 +#endif
 diff --git a/runtime/audio/audio.h b/runtime/audio/audio.h
-index 6daa1dd..0bf800e 100644
+index 6daa1dd..02e4f2a 100644
 --- a/runtime/audio/audio.h
 +++ b/runtime/audio/audio.h
 @@ -1,4 +1,7 @@
@@ -2387,7 +2387,7 @@ index 6daa1dd..0bf800e 100644
  #include <cstdint>
  #include <functional>
  
-@@ -9,4 +12,38 @@ constexpr uint32_t kRate = 48000;
+@@ -9,4 +12,43 @@ constexpr uint32_t kRate = 48000;
  // the platform output pulls interleaved stereo float frames from render
  void StartOutput(std::function<void(float* out, uint32_t frames)> render);
  
@@ -2395,13 +2395,18 @@ index 6daa1dd..0bf800e 100644
 +// nothing, so every voice waits where it is, a looped one too, and goes on from there
 +inline std::atomic<bool> g_paused{false};
 +
++// Output frames actually mixed from the movie stream, including muted samples.
++// Device silence during a pause or a gap between packets does not advance it.
++inline std::atomic<uint64_t> g_movie_frames{0};
++inline bool MovieStream(bool stream, uint16_t channels) { return stream && channels == 6; }
++
 +// The master gain applies to the final mix before clipping. Each voice also has one independent gain.
 +inline std::atomic<float> g_volume{1.0f}, g_stream_volume{1.0f}, g_movie_volume{1.0f}, g_buffer_volume{1.0f};
 +
 +// On both discs movie_sound_*.cv2 streams have six source channels, bgm.cv2 streams one or two.
 +// Music can restart before the last movie frame disappears. Route each voice before the stereo downmix.
 +inline float VoiceVolume(bool stream, uint16_t channels) {
-+    auto& gain = !stream ? g_buffer_volume : channels == 6 ? g_movie_volume : g_stream_volume;
++    auto& gain = !stream ? g_buffer_volume : MovieStream(stream, channels) ? g_movie_volume : g_stream_volume;
 +    return gain.load(std::memory_order_relaxed);
 +}
 +
@@ -23519,7 +23524,7 @@ index 977d028..e1c4069 100644
  
  }  // namespace d3d
 diff --git a/runtime/xdk/dsound.cpp b/runtime/xdk/dsound.cpp
-index b322778..87eb67c 100644
+index b322778..da251ef 100644
 --- a/runtime/xdk/dsound.cpp
 +++ b/runtime/xdk/dsound.cpp
 @@ -85,6 +85,23 @@ X86Func* Find(uint32_t guest);
@@ -23559,9 +23564,44 @@ index b322778..87eb67c 100644
      // a sound placed at NaN goes silent alone; its NaN gain would silence the whole mix
      for (auto& row : g.bin) {
          for (float& gain : row) {
-@@ -616,10 +639,12 @@ void Render(float* out, uint32_t frames) {
-         MixVoice(v, bins.data(), frames);
+@@ -561,7 +584,7 @@ std::optional<Cursor> BufferFrame(Voice& v) {
+ }
+ 
+ // adds the voice to the bins, frames of kBins interleaved, its levels ramped across the block
+-void MixVoice(Voice& v, float* bins, uint32_t frames) {
++uint32_t MixVoice(Voice& v, float* bins, uint32_t frames) {
+     Place at = Locate(v);
+     Gains target = Levels(v, at);
+     float itd = Itd(at.azimuth);
+@@ -580,7 +603,8 @@ void MixVoice(Voice& v, float* bins, uint32_t frames) {
      }
+     double rate = double(v.freq ? v.freq : v.rate) / audio::kRate;
+     v.block[v.last ^ 1] = -1;  // the title may have rewritten that block's memory since the last mix
+-    for (uint32_t i = 0; i < frames; i++) {
++    uint32_t i = 0;
++    for (; i < frames; i++) {
+         std::optional<Cursor> cursor = v.stream ? StreamFrame(v) : BufferFrame(v);
+         if (!cursor) break;
+         float t = float(v.pos - cursor->f);
+@@ -605,21 +629,27 @@ void MixVoice(Voice& v, float* bins, uint32_t frames) {
+     }
+     v.gain = target;
+     v.itd = itd;
++    return i;
+ }
+ 
+ void Render(float* out, uint32_t frames) {
+     static std::vector<float> bins;  // the output thread alone renders
+     bins.assign(size_t(frames) * kBins, 0.0f);
+     std::lock_guard<std::recursive_mutex> lock(g_lock);
++    uint32_t movie = 0;
+     for (auto& [obj, v] : g_voices) {
+         if (v.paused || v.sync || (!v.stream && !v.playing)) continue;
+-        MixVoice(v, bins.data(), frames);
++        uint32_t mixed = MixVoice(v, bins.data(), frames);
++        if (audio::MovieStream(v.stream, v.channels)) movie = std::max(movie, mixed);
+     }
++    if (movie) audio::g_movie_frames.fetch_add(movie, std::memory_order_relaxed);
      if (dsp::Loaded()) dsp::Run(bins.data(), frames);
 +    // the player's volume of the whole mix (audio::g_volume), before it clips
 +    float volume = audio::g_volume.load(std::memory_order_relaxed);
@@ -23574,7 +23614,7 @@ index b322778..87eb67c 100644
      }
  }
  
-@@ -740,6 +765,8 @@ static void AuditExports() {
+@@ -740,6 +770,8 @@ static void AuditExports() {
          SYM(IDirectSound_GetOutputLevels), SYM(IDirectSoundBuffer_SetPlayRegion), SYM(IDirectSoundBuffer_SetAllParameters),
          SYM(IDirectSoundBuffer_SetFormat), SYM(IDirectSoundBuffer_SetOutputBuffer), SYM(IDirectSoundBuffer_SetRolloffCurve),
          SYM(IDirectSoundBuffer_StopEx), SYM(IDirectSoundBuffer_Pause), SYM(IDirectSoundBuffer_SetEG),
@@ -23583,7 +23623,7 @@ index b322778..87eb67c 100644
          SYM(XAudioDownloadEffectsImage), SYM(DirectSoundCreateBuffer), SYM(IDirectSound_CreateSoundBuffer),
          SYM(IDirectSoundBuffer_Release), SYM(IDirectSoundBuffer_Unlock), SYM(IDirectSoundBuffer_SetBufferData),
          SYM(IDirectSoundBuffer_Play), SYM(IDirectSoundBuffer_Stop), SYM(IDirectSoundBuffer_SetLoopRegion),
-@@ -1044,6 +1071,23 @@ BUFFER(SetFrequency, 2) {
+@@ -1044,6 +1076,23 @@ BUFFER(SetFrequency, 2) {
      v.freq = a[1];
      return 0;
  }
