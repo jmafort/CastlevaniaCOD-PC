@@ -296,6 +296,46 @@ X86_FUNC(CV_HOOK(CV_ADD_ATTRIBUTE)) {
     CV_ORIGINAL(CV_ADD_ATTRIBUTE)(ctx, base);
 }
 
+// Only substitute reads. The game still calculates and saves the real Luck
+// after a level or equipment change. Drops also roll against base Luck, and
+// the status screen draws base plus (total - base) as two separate numbers.
+X86_EXTERN_FUNC(CV_ORIGINAL(CV_READ_LIVE));
+X86_FUNC(CV_HOOK(CV_READ_LIVE)) {
+    namespace opt = player_options;
+    CV_ORIGINAL(CV_READ_LIVE)(ctx, base);
+    // The cdecl return popped just the return address.
+    const auto stat = ngplus::Get(base, ctx.esp + 4);
+    if (stat != opt::kLuck && stat != opt::kBaseLuck) return;
+    const auto back = ngplus::Get(base, ctx.esp - 4);
+    if (!opt::PlayerLuck(ngplus::Get(base, ctx.esp), stat, back == cv::kDropLuck || back == cv::kStatusLuck))
+        return;
+    const auto actual = ctx.eax;
+    if (opt::luck) ctx.eax = 999;
+    static const bool trace = std::getenv("CV_REWARD_TRACE") != nullptr;
+    if (trace && back == cv::kDropLuck) LOGR("rewards: drop Luck %u -> %u", actual, ctx.eax);
+}
+
+// The shop and item pickups both use the live adder. Only multiply the two
+// pickup callers. Let the game update the wallet and restore the caller's args.
+X86_EXTERN_FUNC(CV_ORIGINAL(CV_ADD_LIVE));
+X86_FUNC(CV_HOOK(CV_ADD_LIVE)) {
+    namespace opt = player_options;
+    if (ngplus::Get(base, ctx.esp + 8) != opt::kGold || ngplus::Get(base, ctx.esp + 4) != 0) {
+        CV_ORIGINAL(CV_ADD_LIVE)(ctx, base);
+        return;
+    }
+    const auto back = ngplus::Get(base, ctx.esp);
+    const bool pickup = back == cv::kGoldPickup || back == cv::kGoldTreasure;
+    const auto at = ctx.esp + 12;
+    const auto amount = int32_t(ngplus::Get(base, at));
+    const auto change = opt::GoldChange(amount, ngplus::Get(base, cv::kGold), opt::gold_multiplier, pickup);
+    if (change != amount) ngplus::Put(base, at, uint32_t(change));
+    CV_ORIGINAL(CV_ADD_LIVE)(ctx, base);
+    if (change != amount) ngplus::Put(base, at, uint32_t(amount));
+    static const bool trace = std::getenv("CV_REWARD_TRACE") != nullptr;
+    if (trace) LOGR("rewards: gold from 0x%X %d -> %d, balance %u", back, amount, change, ngplus::Get(base, cv::kGold));
+}
+
 // The inventory adder takes the actor ID in ebx, attribute in eax, inventory
 // in edx and signed change on the stack. On the player it adds to base HP (4),
 // then max HP (5), then current HP (6). Only the first two are limited to 999.

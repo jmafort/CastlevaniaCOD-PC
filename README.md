@@ -797,12 +797,15 @@ and the HUD stops growing wider at 1,000 HP. Its fill still shows the fraction o
 Press **F10** or click **both sticks together** during play, open **Game** and turn on **Cheat mode**.
 
 - Keep player HP, subweapon hearts or the summoned Innocent Devil’s hearts full independently.
+- Turn on **Luck 999** to set the player's Luck to 999. Your normal Luck returns when you turn it off.
 - Choose **1×, 2×, 5× or 10×** EXP from defeated enemies for the player and summoned Devil.
   Level 1 Skeletons still give zero if you enabled that option.
+- Set the **Gold multiplier** separately to **1×, 2×, 5× or 10×** for gold pickups.
+  Buying, selling and the **Add gold** button keep their usual amounts.
 - Press **Add gold** for 10,000 gold or **Increase max HP** for 50 HP per press during gameplay.
   Each stops at the limit of 9,999,999 gold or 9,999 HP.
 
-Cheat mode starts off. Turning it off or quitting resets its switches and multiplier.
+Cheat mode starts off. Turning it off or quitting resets its switches and both multipliers.
 **Saving keeps the gold, EXP and HP you gained.** Use a separate slot to keep your original progress.
 
 ### New Game+

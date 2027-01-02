@@ -75,8 +75,20 @@ void PlayerRules() {
     for (unsigned factor : {1u, 2u, 5u, 10u}) {
         assert(Reward(0, factor) == 0);
         assert(Reward(23, factor) == 23 * factor);
+        assert(GoldChange(23, 100, factor, true) == 23 * int(factor));
+        assert(GoldChange(23, 100, factor, false) == 23);
+        assert(GoldChange(-10, 100, factor, true) == -10);
+        assert(GoldChange(0, 100, factor, true) == 0);
     }
     assert(Reward(1000000, 10) == 9999999);
+    assert(GoldChange(INT32_MAX, 0, 10, true) == kMaxGold);
+    assert(GoldChange(2, kMaxGold - 3, 10, true) == 3);
+    assert(GoldChange(2, kMaxGold, 5, true) == 0);
+    assert(GoldChange(2, UINT32_MAX, 2, true) == 0);
+    assert(GoldChange(2, kMaxGold, 1, true) == 2); // leave the original clamp to the game
+    assert(PlayerLuck(0, kLuck, false) && PlayerLuck(0, kBaseLuck, true));
+    assert(!PlayerLuck(0, kBaseLuck, false) && !PlayerLuck(0, kHealth, true));
+    assert(!PlayerLuck(5, kLuck, true) && !PlayerLuck(5, kBaseLuck, true));
     assert(Protected(0, 6, 5, true, false, false));
     assert(Protected(0, 32, 5, false, true, false));
     assert(Protected(5, 6, 5, false, false, true));
@@ -85,11 +97,13 @@ void PlayerRules() {
     assert(!Protected(5, 6, 5, true, true, false));
     assert(!Protected(0, 5, 5, true, true, true));
     enabled = true;
-    health = hearts = devil = true;
+    health = hearts = devil = luck = true;
+    gold_multiplier = 5;
     multiplier = 10;
     pending = Grant::Gold;
     Reset();
     assert(!enabled && !health && !hearts && !devil && multiplier == 1 && pending == Grant::None);
+    assert(!luck && gold_multiplier == 1);
 }
 
 void SaveRules() {

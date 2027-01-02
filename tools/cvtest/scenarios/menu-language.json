@@ -82,6 +82,8 @@
     },
     {"click": "cheats", "press": "0f:wait:15f", "shot": "cheats",
      "expect": ["menu_text_overflow == 0", "'add_gold.off' in menu_controls and 'add_hp.off' in menu_controls",
+                "{'en': 'Luck 999', 'pt-BR': 'Sorte 999', 'es': 'Suerte 999', 'it': 'Fortuna 999', 'ru': 'Удача 999', 'fr': 'Chance 999', 'de': 'Glück 999'}[(saved.launcher_language or 'en')] in menu_texts",
+                "{'en': 'Gold multiplier', 'pt-BR': 'Multiplicador de ouro', 'es': 'Multiplicador de oro', 'it': 'Moltiplicatore d’oro', 'ru': 'Множитель золота', 'fr': 'Multiplicateur d’or', 'de': 'Goldmultiplikator'}[(saved.launcher_language or 'en')] in menu_texts",
                 "{'en': 'Cheat mode', 'pt-BR': 'Modo trapaça', 'es': 'Modo trucos', 'it': 'Modalità trucchi', 'ru': 'Режим читов', 'fr': 'Mode triche', 'de': 'Cheat-Modus'}[(saved.launcher_language or 'en')] in menu_texts"]},
     {"click": "cheats", "press": "0f:wait:10f", "expect": ["'add_gold' not in menu_controls"]},
     {"press": "0:menuscroll,0f:wait:10f", "shot": "devil-chart-setting",

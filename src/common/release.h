@@ -42,6 +42,7 @@
 #define CV_PLAY_TIME CV_PICK(002F7250, 002F8A00)        // the play time's tick, each frame played (hooks.cpp)
 #define CV_TEXT CV_PICK(003681B0, 0036A1C0)             // a text by its ID from the string table (hooks.cpp, translation)
 #define CV_ADD_STAT CV_PICK(00336070, 00337BF0)         // add a delta to a stat in an inventory
+#define CV_READ_LIVE CV_PICK(00336660, 003381E0)        // read a live inventory stat
 #define CV_ADD_LIVE CV_PICK(00336680, 00338200)         // cdecl wrapper for the live inventory
 #define CV_MENU_SPRITE CV_PICK(0030F840, 00311050)     // pause menu sprites including the HP separator
 #define CV_HUD_WIDTH CV_PICK(00307FF0, 00309810)       // the HUD gauge width from a maximum
@@ -117,8 +118,13 @@ inline constexpr uint32_t kMenu = CV_PICK(0xB25518, 0xB2CE78);
 inline constexpr uint32_t kModalFlags = CV_PICK(0x548C10, 0x54C748);
 // the game: its mode (0 Hector, 1 Crazy, 2 Trevor) and the save's name 0x10 on, what the getter there returns
 inline constexpr uint32_t kGameInfo = CV_PICK(0xB23700, 0xB2B060);
-// The reward calculation on an enemy defeat, excluding the Bestiary.
+// Return addresses for defeat EXP, base Luck in drops and the status screen,
+// and the two gold awards. Shops also change gold through the live adder.
 inline constexpr uint32_t kDefeatExp = CV_PICK(0x8F514, 0x8F854);
+inline constexpr uint32_t kDropLuck = CV_PICK(0x8EF7C, 0x8F2BC);
+inline constexpr uint32_t kStatusLuck = CV_PICK(0x310932, 0x312142);
+inline constexpr uint32_t kGoldPickup = CV_PICK(0x2F880E, 0x2F9FBD);
+inline constexpr uint32_t kGoldTreasure = CV_PICK(0x29EFEA, 0x29FD8A);
 // the play time's hours drawn (hooks.cpp): where the pause menu's (sub_003103D0) and a save slot's (sub_0033E750)
 // calls to their number drawers come back to
 inline constexpr uint32_t kMenuHoursDrawn = CV_PICK(0x31042F, 0x311C3F);

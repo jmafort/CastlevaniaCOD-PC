@@ -939,10 +939,17 @@ void CheatRows() {
     toggle(T("Infinite HP"), "##infinite_hp", T("Keeps the player's HP full."), health);
     toggle(T("Infinite hearts"), "##infinite_hearts", T("Keeps the player's hearts full for subweapons."), hearts);
     toggle(T("Infinite I.D. hearts"), "##infinite_devil", T("Keeps the summoned Innocent Devil's hearts full."), devil);
-    Row(T("EXP multiplier"), T("Multiplies EXP from defeated enemies for the player and the summoned Devil."));
-    unsigned times = multiplier;
-    if (Choice<unsigned>("##exp_multiplier", times, {1, 2, 5, 10}, {Raw("1x"), Raw("2x"), Raw("5x"), Raw("10x")}))
-        multiplier = times;
+    toggle(T("Luck 999"), "##luck_999", T("Sets player Luck to 999 without changing the saved stat."), luck);
+    auto scale = [](const char* label, const char* id, const char* help, std::atomic<unsigned>& option) {
+        Row(label, help);
+        unsigned times = option;
+        if (Choice<unsigned>(id, times, {1, 2, 5, 10}, {Raw("1x"), Raw("2x"), Raw("5x"), Raw("10x")}))
+            option = times;
+    };
+    scale(T("EXP multiplier"), "##exp_multiplier",
+          T("Multiplies EXP from defeated enemies for the player and the summoned Devil."), multiplier);
+    scale(T("Gold multiplier"), "##gold_multiplier",
+          T("Multiplies gold pickups. Shop transactions and Add gold stay the same."), gold_multiplier);
 
     bool playing = GameplayHudVisible() && maximum != 0;
     auto give = [playing](const char* label, const char* button, const char* id, Grant what, unsigned total, unsigned cap) {

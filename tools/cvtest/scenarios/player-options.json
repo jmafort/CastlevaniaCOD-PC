@@ -1,5 +1,6 @@
 {
   "name": "player-options",
+  "dump": "0xB2CD54:8",
   "after": "save-user19eu.json",
   "needs": [
     "save:user19eu"
@@ -46,7 +47,24 @@
       "shot": "cheats-on",
       "expect": [
         "'add_hp' in menu_controls and 'add_gold.off' not in menu_controls",
+        "'luck_999' in menu_controls and 'gold_multiplier' in menu_controls",
         "menu_text_overflow == 0"
+      ]
+    },
+    {
+      "click": "luck_999",
+      "press": "0f:wait:16f"
+    },
+    {
+      "click": "gold_multiplier",
+      "press": "0f:wait:16f"
+    },
+    {
+      "click": "gold_multiplier.5x",
+      "press": "0f:wait:16f",
+      "shot": "gold-rate",
+      "expect": [
+        "'5x' in menu_texts and '1x' in menu_texts"
       ]
     },
     {
@@ -97,7 +115,7 @@
       "press": "0f:wait:14f",
       "shot": "active",
       "expect": [
-        "'10x' in menu_texts",
+        "'10x' in menu_texts and '5x' in menu_texts",
         "menu_text_overflow == 0"
       ]
     },
@@ -113,7 +131,9 @@
       "press": "0:start,0f:wait:70f",
       "shot": "pause",
       "expect": [
-        "menu and not screen.flat"
+        "menu and not screen.flat",
+        "int.from_bytes(guest_bytes(0xB2CD54)[:4], 'little') == 31",
+        "int.from_bytes(guest_bytes(0xB2CD54)[4:], 'little') != 999"
       ]
     },
     {
@@ -167,6 +187,7 @@
         ]
       ],
       "expect": [
+        "len(found(log, r'rewards: drop Luck 31 -> 999$')) >= 1",
         "len(found(log, r'exp: type 7 from 0x[0-9A-F]+: 10$')) >= 1",
         "len(found(log, r'skeleton_no_exp')) == 0",
         "player.exp - shots['off'].state.player.exp == total(log, r'exp: type \\d+ from 0x[0-9A-F]+: (\\d+)')",
@@ -253,6 +274,7 @@
         ]
       ],
       "expect": [
+        "len(found(log, r'rewards: drop Luck 31 -> 31$')) >= 1",
         "len(found(log, r'exp: type 7 from 0x[0-9A-F]+: 1$')) >= 1",
         "len(found(log, r'skeleton_no_exp')) == 0",
         "player.exp - shots['off-again'].state.player.exp == total(log, r'exp: type \\d+ from 0x[0-9A-F]+: (\\d+)')",
@@ -263,7 +285,8 @@
   ],
   "save": "user19eu",
   "env": {
-    "CV_EXP_TRACE": "1"
+    "CV_EXP_TRACE": "1",
+    "CV_REWARD_TRACE": "1"
   },
   "note": "Use the Game tab to take an ordinary file over 999 HP. Continuous effects are session-only. Exercise 10x EXP, zero rewards and returning to 1x in combat."
 }
